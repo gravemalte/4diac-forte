@@ -53,6 +53,8 @@ namespace forte::io {
           sendOutputEvent(scmEventINITOID, paECET);
         }
       } else {
+        // an explicit INIT- cancels a recovery attempt that is still waiting for the stop to complete
+        mPerformRestart = false;
         deInit(paECET);
         QO() = false_BOOL;
         sendOutputEvent(scmEventINITOID, paECET);
