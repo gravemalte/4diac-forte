@@ -95,7 +95,10 @@ namespace forte::io {
           sendAdapterEvent(BusAdapterIn(), IOConfigFBMultiAdapter::scmEventINITOID, paECET);
         }
       } else {
-        deInit();
+        // a slave that was never initialized (e.g., the master failed before starting the slaves) has nothing to stop
+        if (mMaster != nullptr) {
+          deInit();
+        }
 
         QO() = false_BOOL;
         STATUS() = scmStopped;
