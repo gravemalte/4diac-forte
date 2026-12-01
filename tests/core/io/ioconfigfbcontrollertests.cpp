@@ -41,8 +41,15 @@ namespace forte::io::test {
         std::atomic<bool> mRunLoopEntered{false};
         std::atomic<int> mDeInitCalls{0};
         std::atomic<int> mDestroyed{0};
+        std::atomic<int> mCreated{0};
+        std::atomic<int> mInitCalls{0};
+        //! number of upcoming controller init() calls that report an error
+        std::atomic<int> mFailingInits{0};
 
         void reset() {
+          mFailingInits = 0;
+          mCreated = 0;
+          mInitCalls = 0;
           mRunLoopEntered = false;
           mDeInitCalls = 0;
           mDestroyed = 0;
@@ -54,6 +61,7 @@ namespace forte::io::test {
     class CMockDeviceController : public IODeviceController {
       public:
         explicit CMockDeviceController(CDeviceExecution &paDeviceExecution) : IODeviceController(paDeviceExecution) {
+          ++gProbe.mCreated;
         }
 
         ~CMockDeviceController() override {
@@ -65,6 +73,11 @@ namespace forte::io::test {
 
       protected:
         const char *init() override {
+          ++gProbe.mInitCalls;
+          if (gProbe.mFailingInits > 0) {
+            --gProbe.mFailingInits;
+            return "init failed";
+          }
           return nullptr;
         }
 
@@ -127,6 +140,42 @@ namespace forte::io::test {
          */
         bool startController() {
           return init(nullptr);
+        }
+
+        //! Simulate an error notification from the device controller (as GPIOChip does on a failed line request)
+        void notifyError(const char *paMsg) {
+          handleNotification(IODeviceController::NotificationType::Error, paMsg, nullptr);
+        }
+
+        //! When true, onStop is deferred like IOConfigFBMultiMaster does when slaves are attached
+        bool mDeferStop = false;
+        bool mStopPending = false;
+
+        /*! Deliver the notification the device controller has prepared, as the device execution would.
+         *
+         * Without an event chain executor the device execution drops the event, so the test delivers it on its own.
+         */
+        void deliverPendingNotification() {
+          executeEvent(cgExternalEventID, nullptr);
+        }
+
+        //! Simulate an INIT event with QI = FALSE
+        void sendInitMinus() {
+          var_QI = false_BOOL;
+          executeEvent(scmEventINITID, nullptr);
+        }
+
+        void completeDeferredStop() {
+          mStopPending = false;
+          IOConfigFBController::onStop(nullptr);
+        }
+
+        void onStop(CEventChainExecutionThread *const paECET) override {
+          if (mDeferStop) {
+            mStopPending = true;
+            return;
+          }
+          IOConfigFBController::onStop(paECET);
         }
 
         CIEC_BOOL var_QI;
@@ -207,6 +256,22 @@ namespace forte::io::test {
       return fb;
     }
 
+    //! the controller thread calls deInit() after it has prepared its error notification
+    bool waitForDeInitCalls(int paCount) {
+      for (int i = 0; i < 10000 && gProbe.mDeInitCalls < paCount; ++i) {
+        arch::CThread::sleepThread(1);
+      }
+      return gProbe.mDeInitCalls >= paCount;
+    }
+
+    //! restarted controllers are started with a delay of mErrorCounter seconds
+    bool waitForInitCalls(int paCount) {
+      for (int i = 0; i < 10000 && gProbe.mInitCalls < paCount; ++i) {
+        arch::CThread::sleepThread(1);
+      }
+      return gProbe.mInitCalls >= paCount;
+    }
+
     struct SProbeFixture {
         SProbeFixture() {
           gProbe.reset();
@@ -252,6 +317,130 @@ namespace forte::io::test {
     BOOST_TEST(fb->getDeviceController() == nullptr);
     BOOST_TEST(std::string(fb->var_STATUS.getValue()).empty());
     BOOST_TEST(gProbe.mDestroyed == 0);
+
+    delete fb;
+  }
+
+  BOOST_AUTO_TEST_SUITE_END()
+
+  BOOST_FIXTURE_TEST_SUITE(IOConfigFBController_ErrorRestart, SProbeFixture)
+
+  //! Synchronous onStop (GPIOChip and every plain IOConfigFBController): an error must recreate the controller
+  BOOST_AUTO_TEST_CASE(errorRestartsControllerSyncStop) {
+    CMockIOConfigFB *fb = createRunningFB();
+    IODeviceController *first = fb->getDeviceController();
+
+    fb->notifyError("boom");
+
+    BOOST_TEST(gProbe.mDestroyed == 1);
+    BOOST_TEST(gProbe.mCreated == 2);
+    BOOST_TEST(fb->getDeviceController() != nullptr);
+    BOOST_TEST(fb->getDeviceController() != first);
+    BOOST_TEST(std::string(fb->var_STATUS.getValue()) == "boom");
+    BOOST_TEST(waitForInitCalls(2));
+
+    fb->deinitialize();
+    BOOST_TEST(fb->getDeviceController() == nullptr);
+    BOOST_TEST(gProbe.mDestroyed == 2);
+    delete fb;
+  }
+
+  //! After smMaxErrors (5) consecutive errors the FB must give up and not restart again
+  BOOST_AUTO_TEST_CASE(errorRestartStopsAfterMaxErrors) {
+    CMockIOConfigFB *fb = createRunningFB();
+
+    for (int i = 1; i <= 4; ++i) {
+      fb->notifyError("boom");
+      BOOST_TEST(fb->getDeviceController() != nullptr);
+      BOOST_TEST(gProbe.mCreated == i + 1);
+      BOOST_TEST(waitForInitCalls(i + 1));
+    }
+    fb->notifyError("final");
+    BOOST_TEST(fb->getDeviceController() == nullptr);
+    BOOST_TEST(gProbe.mCreated == 5);
+    BOOST_TEST(gProbe.mDestroyed == 5);
+    BOOST_TEST(fb->var_QO == false);
+
+    delete fb;
+  }
+
+  //! Deferred onStop (IOConfigFBMultiMaster with attached slaves): restart must happen once stopped() is reached
+  BOOST_AUTO_TEST_CASE(errorRestartsControllerDeferredStop) {
+    CMockIOConfigFB *fb = createRunningFB();
+    fb->mDeferStop = true;
+
+    fb->notifyError("boom");
+    BOOST_TEST(fb->mStopPending);
+    BOOST_TEST(gProbe.mDestroyed == 0);
+
+    // slaves confirm the stop -> stopped() is called
+    fb->completeDeferredStop();
+
+    BOOST_TEST(gProbe.mDestroyed == 1);
+    BOOST_TEST(gProbe.mCreated == 2);
+    BOOST_TEST(fb->getDeviceController() != nullptr);
+    BOOST_TEST(waitForInitCalls(2));
+
+    fb->mDeferStop = false;
+    fb->deinitialize();
+    delete fb;
+  }
+
+  //! An error delivered through executeEvent replaces mController; executeEvent must not touch the deleted one
+  BOOST_AUTO_TEST_CASE(errorNotificationRestartsController) {
+    gProbe.mFailingInits = 1;
+    auto *fb = new CMockIOConfigFB(forte::test::CFBTestDataGlobalFixture::getResource());
+    BOOST_REQUIRE(fb->initialize());
+    BOOST_REQUIRE(fb->startController());
+    BOOST_REQUIRE(waitForDeInitCalls(1));
+
+    fb->deliverPendingNotification();
+
+    BOOST_TEST(gProbe.mDestroyed == 1);
+    BOOST_TEST(gProbe.mCreated == 2);
+    BOOST_TEST(fb->getDeviceController() != nullptr);
+    BOOST_TEST(std::string(fb->var_STATUS.getValue()) == "init failed");
+    BOOST_TEST(waitForRunLoop());
+
+    fb->deinitialize();
+    delete fb;
+  }
+
+  //! After the last allowed error mController is gone; executeEvent must not dereference it
+  BOOST_AUTO_TEST_CASE(errorNotificationGivesUpAfterMaxErrors) {
+    gProbe.mFailingInits = 5;
+    auto *fb = new CMockIOConfigFB(forte::test::CFBTestDataGlobalFixture::getResource());
+    BOOST_REQUIRE(fb->initialize());
+    BOOST_REQUIRE(fb->startController());
+
+    for (int i = 1; i <= 5; ++i) {
+      BOOST_REQUIRE(waitForDeInitCalls(i));
+      fb->deliverPendingNotification();
+    }
+
+    BOOST_TEST(fb->getDeviceController() == nullptr);
+    BOOST_TEST(gProbe.mCreated == 5);
+    BOOST_TEST(gProbe.mDestroyed == 5);
+    BOOST_TEST(fb->var_QO == false);
+
+    delete fb;
+  }
+
+  //! An INIT- while the deferred stop of a recovery attempt is pending must cancel the restart
+  BOOST_AUTO_TEST_CASE(initMinusCancelsPendingRestart) {
+    CMockIOConfigFB *fb = createRunningFB();
+    fb->mDeferStop = true;
+
+    fb->notifyError("boom");
+    BOOST_TEST(fb->mStopPending);
+
+    fb->sendInitMinus();
+    fb->completeDeferredStop();
+
+    BOOST_TEST(gProbe.mDestroyed == 1);
+    BOOST_TEST(gProbe.mCreated == 1);
+    BOOST_TEST(fb->getDeviceController() == nullptr);
+    BOOST_TEST(std::string(fb->var_STATUS.getValue()) == "Stopped");
 
     delete fb;
   }
