@@ -18,8 +18,6 @@
 #include "forte/iec61131_functions/func_AND.h"
 
 namespace forte::io {
-  const CIEC_WSTRING IOConfigFBMultiSlave::scmOK("OK");
-  const CIEC_WSTRING IOConfigFBMultiSlave::scmStopped("Stopped");
   const char *const IOConfigFBMultiSlave::scmMasterNotFound("Master not found");
   const char *const IOConfigFBMultiSlave::scmNotFound("Module not found");
   const char *const IOConfigFBMultiSlave::scmIncorrectType("Module type is incorrect");
@@ -202,5 +200,13 @@ namespace forte::io {
     DEVLOG_DEBUG("[IOConfigFBMultiSlave] Initialized slave at position %d\n", mIndex);
 
     return nullptr;
+  }
+
+  void IOConfigFBMultiSlave::shutdownIO() {
+    if (mMaster != nullptr && mMaster->getDeviceController() != nullptr) {
+      deInit();
+    }
+    mMaster = nullptr;
+    mInitialized = false;
   }
 } // namespace forte::io

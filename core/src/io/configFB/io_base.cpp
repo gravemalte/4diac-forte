@@ -9,11 +9,15 @@
  * Contributors:
  *   Johannes Messmer - initial API and implementation and/or initial documentation
  *   Jose Cabral - Cleaning of namespaces
+ *   Malte Grave - Common lifecycle and cleanup routine for all IO configuration FBs
  *******************************************************************************/
 
 #include "forte/io/configFB/io_base.h"
 
 namespace forte::io {
+  const CIEC_WSTRING IOConfigFBBase::scmOK("OK");
+  const CIEC_WSTRING IOConfigFBBase::scmStopped("Stopped");
+
   IOConfigFBBase::IOConfigFBBase(CFBContainer &paContainer,
                                  const SFBInterfaceSpec &paInterfaceSpec,
                                  const StringId paInstanceNameId) :
@@ -21,4 +25,10 @@ namespace forte::io {
   }
 
   IOConfigFBBase::~IOConfigFBBase() = default;
+
+  void IOConfigFBBase::deinitialize() {
+    shutdownIO();
+    onDeinitialize();
+    CEventSourceFB::deinitialize();
+  }
 } // namespace forte::io

@@ -49,12 +49,16 @@ namespace forte::io::test {
         std::atomic<int> mInitCalls{0};
         //! number of upcoming controller init() calls that report an error
         std::atomic<int> mFailingInits{0};
+        int mOnDeinitializeCalls = 0;
+        bool mControllerGoneOnDeinitialize = false;
         int mOnStartupCalls = 0;
 
         void reset() {
           mRunLoopEntries = 0;
           mRunLoopError = nullptr;
           mOnStartupCalls = 0;
+          mOnDeinitializeCalls = 0;
+          mControllerGoneOnDeinitialize = false;
           mFailingInits = 0;
           mCreated = 0;
           mInitCalls = 0;
@@ -254,6 +258,11 @@ namespace forte::io::test {
           IOConfigFBController::onStartup(paECET);
         }
 
+        void onDeinitialize() override {
+          ++gProbe.mOnDeinitializeCalls;
+          gProbe.mControllerGoneOnDeinitialize = (getDeviceController() == nullptr);
+        }
+
         void setConfig() override {
         }
 
@@ -365,6 +374,18 @@ namespace forte::io::test {
     BOOST_TEST(std::string(fb->var_STATUS.getValue()).empty());
     BOOST_TEST(gProbe.mDestroyed == 0);
 
+    delete fb;
+  }
+
+  //! The cleanup hook of derived FBs runs once, after the device controller has been stopped and deleted
+  BOOST_AUTO_TEST_CASE(onDeinitializeRunsAfterControllerIsStopped) {
+    CMockIOConfigFB *fb = createRunningFB();
+
+    fb->deinitialize();
+
+    BOOST_TEST(gProbe.mOnDeinitializeCalls == 1);
+    BOOST_TEST(gProbe.mControllerGoneOnDeinitialize);
+    BOOST_TEST(gProbe.mDestroyed == 1);
     delete fb;
   }
 

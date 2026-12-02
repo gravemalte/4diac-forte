@@ -19,8 +19,6 @@
 
 #include "forte/io/device/io_controller.h"
 #include "forte/io/configFB/io_base.h"
-#include "forte/datatypes/forte_bool.h"
-#include "forte/datatypes/forte_wstring.h"
 
 namespace forte::io {
 
@@ -53,8 +51,6 @@ namespace forte::io {
                            const StringId paInstanceNameId);
       ~IOConfigFBController() override;
 
-      void deinitialize() override;
-
       IODeviceController *getDeviceController() {
         return mController.get();
       }
@@ -73,18 +69,6 @@ namespace forte::io {
       static const TEventID scmEventINITID = 0;
       static const TEventID scmEventINITOID = 0;
       static const TEventID scmEventINDID = 1;
-
-      CIEC_BOOL &QI() {
-        return *static_cast<CIEC_BOOL *>(getDI(0));
-      }
-
-      CIEC_BOOL &QO() {
-        return *static_cast<CIEC_BOOL *>(getDO(0));
-      }
-
-      CIEC_WSTRING &STATUS() {
-        return *static_cast<CIEC_WSTRING *>(getDO(1));
-      }
 
       EState getState() const {
         return mState;
@@ -211,10 +195,17 @@ namespace forte::io {
        */
       void requestStop(CEventChainExecutionThread *const paECET, EState paTarget);
 
-      static const CIEC_WSTRING scmOK;
+      void shutdownIO() final;
+
+      /*! @brief Detaches all fbs which depend on this controller before it is stopped on deletion
+       *
+       * Implemented by controllers with attached configuration fbs (e.g., #IOConfigFBMultiMaster).
+       */
+      virtual void detachDependents() {
+      }
+
       static const CIEC_WSTRING scmInitializing;
       static const CIEC_WSTRING scmFailedToInit;
-      static const CIEC_WSTRING scmStopped;
   };
 
 } // namespace forte::io

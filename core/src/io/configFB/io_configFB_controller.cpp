@@ -21,10 +21,8 @@
 namespace forte::io {
   int IOConfigFBController::smMaxErrors = 5;
 
-  const CIEC_WSTRING IOConfigFBController::scmOK("OK");
   const CIEC_WSTRING IOConfigFBController::scmInitializing("Waiting for initialization..");
   const CIEC_WSTRING IOConfigFBController::scmFailedToInit("Failed to initialize controller.");
-  const CIEC_WSTRING IOConfigFBController::scmStopped("Stopped");
 
   IOConfigFBController::IOConfigFBController(CFBContainer &paContainer,
                                              const SFBInterfaceSpec &paInterfaceSpec,
@@ -229,12 +227,12 @@ namespace forte::io {
     getTimer().registerOneShotTimedFB(this, delay);
   }
 
-  void IOConfigFBController::deinitialize() {
+  void IOConfigFBController::shutdownIO() {
     // no timer entry may outlive the fb, unregistering an fb without a timer entry has no effect
     getTimer().unregisterTimedFB(this);
     mState = EState::Stopping;
+    detachDependents();
     stopped(nullptr);
     mState = EState::Stopped;
-    IOConfigFBBase::deinitialize();
   }
 } // namespace forte::io
