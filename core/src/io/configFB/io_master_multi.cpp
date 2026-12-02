@@ -9,10 +9,14 @@
  * Contributors:
  *   Johannes Messmer - initial API and implementation and/or initial documentation
  *   Jose Cabral - Cleaning of namespaces
- *   Malte Grave - Slaves are only stopped when they have been started
+ *   Malte Grave - Tracking of attached slaves and cleanup on deletion
  *******************************************************************************/
 
 #include "forte/io/configFB/io_master_multi.h"
+
+#include <algorithm>
+
+#include "forte/io/configFB/io_slave_multi.h"
 
 namespace forte::io {
   const char *const IOConfigFBMultiMaster::scmFailedToInitSlaves =
@@ -78,5 +82,25 @@ namespace forte::io {
         IOConfigFBController::onStop(paECET);
       }
     }
+  }
+
+  void IOConfigFBMultiMaster::detachDependents() {
+    // detach the slaves while the device controller still exists, so they can remove their device handlers
+    for (IOConfigFBMultiSlave *slave : std::vector<IOConfigFBMultiSlave *>(mSlaves)) {
+      slave->detachFromMaster();
+    }
+    mSlaves.clear();
+    mSlaveChainStarted = false;
+    std::erase(mInstances, this);
+  }
+
+  void IOConfigFBMultiMaster::attachSlave(IOConfigFBMultiSlave &paSlave) {
+    if (std::find(mSlaves.begin(), mSlaves.end(), &paSlave) == mSlaves.end()) {
+      mSlaves.push_back(&paSlave);
+    }
+  }
+
+  void IOConfigFBMultiMaster::detachSlave(IOConfigFBMultiSlave &paSlave) {
+    std::erase(mSlaves, &paSlave);
   }
 } // namespace forte::io

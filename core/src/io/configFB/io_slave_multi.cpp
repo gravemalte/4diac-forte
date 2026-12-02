@@ -10,6 +10,7 @@
  *   Johannes Messmer - initial API and implementation and/or initial documentation
  *   Jose Cabral - Cleaning of namespaces
  *   Zijun Tang - add createSlaveHandler() hook and generic FB constructor
+ *   Malte Grave - Attach to and detach from the master, cleanup on deletion
  *******************************************************************************/
 
 #include "forte/io/configFB/io_slave_multi.h"
@@ -19,6 +20,7 @@
 
 namespace forte::io {
   const char *const IOConfigFBMultiSlave::scmMasterNotFound("Master not found");
+  const char *const IOConfigFBMultiSlave::scmMasterNotRunning("Master not running");
   const char *const IOConfigFBMultiSlave::scmNotFound("Module not found");
   const char *const IOConfigFBMultiSlave::scmIncorrectType("Module type is incorrect");
   const char *const IOConfigFBMultiSlave::scmCreateSlaveHandlerFailed("Create slave handler failed");
@@ -93,7 +95,7 @@ namespace forte::io {
           sendAdapterEvent(BusAdapterIn(), IOConfigFBMultiAdapter::scmEventINITOID, paECET);
         }
       } else {
-        deInit();
+        detachFromMaster();
 
         QO() = false_BOOL;
         STATUS() = scmStopped;
@@ -140,10 +142,15 @@ namespace forte::io {
 
   const char *IOConfigFBMultiSlave::handleInitEvent() {
     // Get master by id
-    mMaster = IOConfigFBMultiMaster::getMasterById(static_cast<CIEC_UINT::TValueType>(BusAdapterIn().var_MasterId));
-    if (nullptr == mMaster) {
+    IOConfigFBMultiMaster *master =
+        IOConfigFBMultiMaster::getMasterById(static_cast<CIEC_UINT::TValueType>(BusAdapterIn().var_MasterId));
+    if (master == nullptr) {
       return scmMasterNotFound;
     }
+    if (master->getDeviceController() == nullptr) {
+      return scmMasterNotRunning;
+    }
+    attachToMaster(*master);
     mIndex = static_cast<CIEC_UINT::TValueType>(BusAdapterIn().var_Index);
 
     // Default parameters
@@ -202,11 +209,27 @@ namespace forte::io {
     return nullptr;
   }
 
-  void IOConfigFBMultiSlave::shutdownIO() {
-    if (mMaster != nullptr && mMaster->getDeviceController() != nullptr) {
+  void IOConfigFBMultiSlave::attachToMaster(IOConfigFBMultiMaster &paMaster) {
+    if (mMaster != &paMaster) {
+      detachFromMaster();
+      mMaster = &paMaster;
+      mMaster->attachSlave(*this);
+    }
+  }
+
+  void IOConfigFBMultiSlave::detachFromMaster() {
+    if (mMaster == nullptr) {
+      return;
+    }
+    if (mMaster->getDeviceController() != nullptr) {
       deInit();
     }
+    mMaster->detachSlave(*this);
     mMaster = nullptr;
     mInitialized = false;
+  }
+
+  void IOConfigFBMultiSlave::shutdownIO() {
+    detachFromMaster();
   }
 } // namespace forte::io
