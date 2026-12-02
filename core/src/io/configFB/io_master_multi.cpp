@@ -9,6 +9,7 @@
  * Contributors:
  *   Johannes Messmer - initial API and implementation and/or initial documentation
  *   Jose Cabral - Cleaning of namespaces
+ *   Malte Grave - Slaves are only stopped when they have been started
  *******************************************************************************/
 
 #include "forte/io/configFB/io_master_multi.h"
@@ -23,7 +24,8 @@ namespace forte::io {
   IOConfigFBMultiMaster::IOConfigFBMultiMaster(CFBContainer &paContainer,
                                                const SFBInterfaceSpec &paInterfaceSpec,
                                                const StringId paInstanceNameId) :
-      IOConfigFBController(paContainer, paInterfaceSpec, paInstanceNameId) {
+      IOConfigFBController(paContainer, paInterfaceSpec, paInstanceNameId),
+      mSlaveChainStarted(false) {
     mId = mInstancesIncrement++;
     mInstances.push_back(this);
   }
@@ -39,6 +41,7 @@ namespace forte::io {
       return IOConfigFBController::onStartup(paECET);
     }
 
+    mSlaveChainStarted = true;
     BusAdapterOut().var_MasterId = CIEC_UINT(mId);
     BusAdapterOut().var_Index = 0_UINT;
     BusAdapterOut().var_QI = true_BOOL;
@@ -46,7 +49,8 @@ namespace forte::io {
   }
 
   void IOConfigFBMultiMaster::onStop(CEventChainExecutionThread *const paECET) {
-    if (nullptr == BusAdapterOut().getPeer()) {
+    if (!mSlaveChainStarted || BusAdapterOut().getPeer() == nullptr) {
+      // the slaves have not been started in this session, so there is nothing to stop in them
       return IOConfigFBController::onStop(paECET);
     }
 
@@ -61,12 +65,16 @@ namespace forte::io {
       QO() = BusAdapterOut().var_QO;
 
       if (BusAdapterOut().var_QI == true) {
-        if (BusAdapterOut().var_QO == true) {
-          IOConfigFBController::onStartup(paECET);
-        } else {
-          started(paECET, scmFailedToInitSlaves);
+        // a confirmation arriving after a stop has been requested must not finish the startup
+        if (getState() == EState::Configuring) {
+          if (BusAdapterOut().var_QO == true) {
+            IOConfigFBController::onStartup(paECET);
+          } else {
+            started(paECET, scmFailedToInitSlaves);
+          }
         }
       } else {
+        mSlaveChainStarted = false;
         IOConfigFBController::onStop(paECET);
       }
     }
