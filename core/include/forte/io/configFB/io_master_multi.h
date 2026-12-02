@@ -10,6 +10,7 @@
  * Contributors:
  *   Johannes Messmer - initial API and implementation and/or initial documentation
  *   Jose Cabral - Cleaning of namespaces
+ *   Malte Grave - Slaves are only stopped when they have been started
  *******************************************************************************/
 
 #pragma once
@@ -46,6 +47,9 @@ namespace forte::io {
       void executeEvent(TEventID paEIID, CEventChainExecutionThread *const paECET) override;
 
     private:
+      //! True from sending INIT+ to the slaves until they confirmed INIT-. Only then the stop has to pass the slaves.
+      bool mSlaveChainStarted;
+
       /*! Process-wide list of live multi masters. It is allocated on the heap and never destroyed,
        *  because masters can still be destroyed during static destruction at exit. */
       static std::vector<IOConfigFBMultiMaster *> *const smInstances;
