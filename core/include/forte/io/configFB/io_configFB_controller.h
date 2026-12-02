@@ -10,10 +10,12 @@
  * Contributors:
  *   Johannes Messmer - initial API and implementation and/or initial documentation
  *   Jose Cabral - Cleaning of namespaces
- *   Malte Grave - Fixed the destructor cleanup phase
+ *   Malte Grave - Fixed the destructor cleanup phase, explicit lifecycle state machine
  *******************************************************************************/
 
 #pragma once
+
+#include <memory>
 
 #include "forte/io/device/io_controller.h"
 #include "forte/io/configFB/io_base.h"
@@ -30,31 +32,51 @@ namespace forte::io {
    * Features:
    * - handles the basic events of a controller configuration fb (INIT, INITO with the corresponding data outputs
    * QI, QO, and STATUS)
-   * - thread safe communication with corresponding device controller (see #handleNotification)
+   * - thread safe communication with the corresponding device controller (see #IODeviceController::getState)
    * - automatic error handling and restart of the Device Controller (see #IODeviceController)
+   *
+   * Lifecycle of the device controller:
+   *
+   *   Stopped --INIT+--> Starting --controller running--> Configuring --#started--> Running
+   *   Starting/Configuring/Running --error (retries left)--> Restarting --stopped--> WaitingToRestart --timer-->
+   * Starting Starting/Configuring/Running --INIT- or error (no retries left)--> Stopping --stopped--> Stopped
+   *   Restarting --INIT---> Stopping
+   *   WaitingToRestart --INIT---> Stopped
+   *
+   * Stopping may complete asynchronously (see #onStop and #stopped). On deletion the controller is always stopped
+   * synchronously. The time between two restarts grows with the number of errors in a row (1 s, 2 s, ...).
    */
   class IOConfigFBController : public IOConfigFBBase {
     public:
       IOConfigFBController(CFBContainer &paContainer,
                            const SFBInterfaceSpec &paInterfaceSpec,
                            const StringId paInstanceNameId);
-      ~IOConfigFBController() override = default;
+      ~IOConfigFBController() override;
 
       void deinitialize() override;
 
       IODeviceController *getDeviceController() {
-        return mController;
+        return mController.get();
       }
 
     protected:
+      enum class EState {
+        Stopped, //!< no device controller exists
+        Starting, //!< the device controller is initializing
+        Configuring, //!< the device controller is running, the startup (#onStartup) is in progress
+        Running, //!< the startup has finished, we are actively running
+        Restarting, //!< stopping after an error, the device controller is started again when stopped
+        WaitingToRestart, //!< stopped after an error, the restart timer is running and no device controller exists
+        Stopping //!< stopping, the device controller is not started again
+      };
+
       static const TEventID scmEventINITID = 0;
+      static const TEventID scmEventINITOID = 0;
+      static const TEventID scmEventINDID = 1;
 
       CIEC_BOOL &QI() {
         return *static_cast<CIEC_BOOL *>(getDI(0));
       }
-
-      static const TEventID scmEventINITOID = 0;
-      static const TEventID scmEventINDID = 1;
 
       CIEC_BOOL &QO() {
         return *static_cast<CIEC_BOOL *>(getDO(0));
@@ -62,6 +84,10 @@ namespace forte::io {
 
       CIEC_WSTRING &STATUS() {
         return *static_cast<CIEC_WSTRING *>(getDO(1));
+      }
+
+      EState getState() const {
+        return mState;
       }
 
       void executeEvent(TEventID paEIID, CEventChainExecutionThread *const paECET) override;
@@ -84,32 +110,20 @@ namespace forte::io {
        */
       virtual void setConfig() = 0;
 
-      /*! @brief Handles the notifications of the Device Controller
-       *
-       * The method can be overwritten to handle custom notifications between the configuration fb and the Device
-       * Controller.
-       * @attention Notifications should not be used for time critical operations, such as a write operation of an
-       * output fb.
-       *
-       * @param paType Type of the notification
-       * @param paAttachment Reference to the attachment (e.g. a string of an error message)
-       * @param paECET event chain execution thread to be used for handling the notification
-       * @return True if the notification has been handled. In case it is not handled, a warning message is logged.
-       */
-      virtual bool handleNotification(IODeviceController::NotificationType paType,
-                                      const void *paAttachment,
-                                      CEventChainExecutionThread *const paECET);
-
-      /*! @brief Initializes the configuration fb
-       *
-       * It is usually called by the INIT+ event.
-       * It may also be called after an error and a following recovery attempt.
+      /*! @brief Called when the restart timer after an error has expired
        *
        * @param paECET event chain execution thread for sending any events
-       * @param paDelay Delay the initialization in seconds
-       * @return True if the initialization was successful
        */
-      bool init(CEventChainExecutionThread *const paECET, int paDelay = 0);
+      void restartTimerExpired(CEventChainExecutionThread *const paECET);
+
+      /*! @brief Creates and starts the device controller
+       *
+       * It is called by the INIT+ event and when the restart timer after an error has expired.
+       *
+       * @param paECET event chain execution thread for sending any events
+       * @return True if the device controller has been started
+       */
+      bool init(CEventChainExecutionThread *const paECET);
 
       /*! @brief Initializes an IO handle
        *
@@ -124,7 +138,7 @@ namespace forte::io {
 
       /*! @brief Used for asynchronous initialization operations
        *
-       * The method is called after a successful #init call.
+       * The method is called after the device controller has been initialized successfully.
        * It is, for example, used for the initialization of attached configuration fbs.
        *
        * @attention The #started method should be called after the asynchronous initialization operations
@@ -140,12 +154,12 @@ namespace forte::io {
        */
       void started(CEventChainExecutionThread *const paECET, const char *paError = nullptr);
 
-      /*! @brief Used for asynchronous deinitialization operations
+      /*! @brief Used for asynchronous stop operations (INIT- protocol for attached configuration fbs)
        *
-       * The method is called after the #deInit function, in case the fb is not destructed.
-       * It is, for example, used for the deinitialization of attached configuration fbs.
+       * The method is called when the device controller shall be stopped after an INIT- event or an error.
+       * It is not called on deletion of the fb. Do not release any resources here.
        *
-       * @attention The #stopped method should be called after the deinitialization operations.
+       * @attention The #stopped method must be called after the stop operations.
        *
        * @param paECET event chain execution thread for sending any events
        */
@@ -153,36 +167,49 @@ namespace forte::io {
 
       /*! @brief Confirmation method of the #onStop method
        *
+       * Ends and deletes the device controller. If the stop was caused by an error with retries left, the device
+       * controller is started again.
+       *
        * @param paECET event chain execution thread for sending any events
        */
       void stopped(CEventChainExecutionThread *const paECET);
 
     private:
-      //! Describes the current state of the initialization. Use to detect startup or runtime errors.
-      bool mStarting;
-
       //! Maximum value of the #errorCounter. It sets the amount of retries after an error.
       static int smMaxErrors;
+
+      EState mState;
 
       //! Counter for received errors
       int mErrorCounter;
 
+      //! Timer tick at which the restart timer expires
+      uint_fast64_t mRestartDueTime;
+
       //! Instance of the corresponding Device Controller
-      IODeviceController *mController;
+      std::unique_ptr<IODeviceController> mController;
 
       void onError(CEventChainExecutionThread *const paECET, bool paIsFatal = true);
 
-      /*! @brief Deinitializes the configuration fb
-       *
-       * It is usually called by the INIT- event and after an error.
-       * Stops the controller via #onStop, so derived FBs can stop attached devices first.
-       * Cleanup on destruction is done in #deinitialize.
+      //! Reacts on the current state of the device controller after it has woken up the fb
+      void onControllerStateChanged(CEventChainExecutionThread *const paECET);
+
+      /*! @brief Handles external events: wake-ups of the device controller and the expired restart timer
        *
        * @param paECET event chain execution thread for sending any events
        */
-      void deInit(CEventChainExecutionThread *const paECET);
+      void handleExternalEvent(CEventChainExecutionThread *const paECET);
 
-      bool mPerformRestart;
+      //! Registers the restart timer, the delay grows with #mErrorCounter
+      void startRestartTimer(CEventChainExecutionThread *const paECET);
+
+      /*! @brief Starts to stop the device controller via #onStop
+       *
+       * @param paECET event chain execution thread for sending any events
+       * @param paTarget EState::Restarting to start the device controller again when stopped, EState::Stopping
+       * otherwise
+       */
+      void requestStop(CEventChainExecutionThread *const paECET, EState paTarget);
 
       static const CIEC_WSTRING scmOK;
       static const CIEC_WSTRING scmInitializing;

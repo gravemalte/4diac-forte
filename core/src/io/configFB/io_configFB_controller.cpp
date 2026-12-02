@@ -9,11 +9,12 @@
  * Contributors:
  *   Johannes Messmer - initial API and implementation and/or initial documentation
  *   Jose Cabral - Cleaning of namespaces
- *   Malte Grave - Fixed the destructor cleanup phase
+ *   Malte Grave - Fixed the destructor cleanup phase, explicit lifecycle state machine
  *******************************************************************************/
 
 #include "forte/resource.h"
 #include "forte/device.h"
+#include "forte/timerha.h"
 #include "forte/util/devlog.h"
 #include "forte/io/configFB/io_configFB_controller.h"
 
@@ -29,104 +30,129 @@ namespace forte::io {
                                              const SFBInterfaceSpec &paInterfaceSpec,
                                              const StringId paInstanceNameId) :
       IOConfigFBBase(paContainer, paInterfaceSpec, paInstanceNameId),
-      mStarting(false),
+      mState(EState::Stopped),
       mErrorCounter(0),
-      mController(nullptr),
-      mPerformRestart(false) {
+      mRestartDueTime(0) {
   }
+
+  IOConfigFBController::~IOConfigFBController() = default;
 
   void IOConfigFBController::executeEvent(TEventID paEIID, CEventChainExecutionThread *const paECET) {
     if (cgExternalEventID == paEIID) {
-      const IODeviceController::NotificationType type = mController->mNotificationType;
-      const bool handled = handleNotification(type, mController->mNotificationAttachment, paECET);
-      // handleNotification may have replaced or deleted mController (error restart / give up)
-      if (mController != nullptr) {
-        mController->mNotificationHandled = handled;
-      }
-      if (!handled) {
-        DEVLOG_ERROR("[IOConfigFBController] Notification of type %d has not been handled.\n", static_cast<int>(type));
-      }
+      handleExternalEvent(paECET);
     } else if (scmEventINITID == paEIID) {
-      if (true == QI()) {
+      if (QI()) {
         if (!init(paECET)) {
           QO() = false_BOOL;
           sendOutputEvent(scmEventINITOID, paECET);
         }
       } else {
-        deInit(paECET);
+        switch (mState) {
+          case EState::Starting:
+          case EState::Configuring:
+          case EState::Running: requestStop(paECET, EState::Stopping); break;
+          // the stop is already in progress, only a pending restart is cancelled
+          case EState::Restarting: mState = EState::Stopping; break;
+          case EState::WaitingToRestart:
+            getTimer().unregisterTimedFB(this);
+            mState = EState::Stopped;
+            STATUS() = scmStopped;
+            break;
+          case EState::Stopping:
+          case EState::Stopped: break;
+        }
         QO() = false_BOOL;
         sendOutputEvent(scmEventINITOID, paECET);
       }
     }
   }
 
-  bool IOConfigFBController::handleNotification(IODeviceController::NotificationType paType,
-                                                const void *paAttachment,
-                                                CEventChainExecutionThread *const paECET) {
-    switch (paType) {
-      case IODeviceController::NotificationType::Error:
-        onError(paECET);
-        if (mStarting) {
-          if (nullptr == paAttachment) {
-            STATUS() = scmFailedToInit;
-          } else {
-            STATUS() = CIEC_WSTRING((const char *) paAttachment);
-          }
+  void IOConfigFBController::handleExternalEvent(CEventChainExecutionThread *const paECET) {
+    if (mState == EState::WaitingToRestart) {
+      // wake-ups of the stopped device controller may arrive before the restart timer
+      if (getTimer().getForteTime() >= mRestartDueTime) {
+        restartTimerExpired(paECET);
+      }
+      return;
+    }
+    if (mController != nullptr) {
+      onControllerStateChanged(paECET);
+    }
+  }
 
-          DEVLOG_ERROR("[IOConfigFBController] Failed to initialize controller. Reason: %s\n", STATUS().getValue());
-        } else {
-          STATUS() = CIEC_WSTRING((const char *) paAttachment);
-
-          DEVLOG_ERROR("[IOConfigFBController] Runtime error. Reason: %s\n", STATUS().getValue());
-        }
-        return true;
-      case IODeviceController::NotificationType::Success:
-        if (mStarting) {
+  void IOConfigFBController::onControllerStateChanged(CEventChainExecutionThread *const paECET) {
+    switch (mController->getState()) {
+      case IODeviceController::EState::Initializing: break;
+      case IODeviceController::EState::Running:
+        if (mState == EState::Starting) {
+          mState = EState::Configuring;
           onStartup(paECET);
-          return true;
         }
-        return false;
-      default: return false;
+        break;
+      case IODeviceController::EState::Failed:
+        if (mState == EState::Starting || mState == EState::Configuring || mState == EState::Running) {
+          const bool startupFailed = (mState != EState::Running);
+          // copy the reason before the device controller is deleted
+          const CIEC_WSTRING reason =
+              (mController->mError == nullptr) ? scmFailedToInit : CIEC_WSTRING(mController->mError);
+          onError(paECET);
+          STATUS() = reason;
+          if (startupFailed) {
+            DEVLOG_ERROR("[IOConfigFBController] Failed to initialize controller. Reason: %s\n", STATUS().getValue());
+          } else {
+            DEVLOG_ERROR("[IOConfigFBController] Runtime error. Reason: %s\n", STATUS().getValue());
+          }
+        }
+        break;
+    }
+  }
+
+  void IOConfigFBController::restartTimerExpired(CEventChainExecutionThread *const paECET) {
+    if (mState != EState::WaitingToRestart) {
+      return;
+    }
+    mState = EState::Stopped;
+    if (!init(paECET)) {
+      QO() = false_BOOL;
+      sendOutputEvent(scmEventINITOID, paECET);
     }
   }
 
   void IOConfigFBController::onError(CEventChainExecutionThread *const paECET, bool paIsFatal) {
     mErrorCounter++;
-    mPerformRestart = mErrorCounter < smMaxErrors;
 
-    // ReInit IOConfigFBController
-    if (mPerformRestart) {
-      deInit(paECET);
+    if (mErrorCounter < smMaxErrors) {
+      requestStop(paECET, EState::Restarting);
+      return;
+    }
+
+    QO() = false_BOOL;
+    sendOutputEvent(scmEventINITOID, paECET);
+
+    if (paIsFatal) {
+      requestStop(paECET, EState::Stopping);
     } else {
-      mStarting = false;
-      QO() = false_BOOL;
-      sendOutputEvent(scmEventINITOID, paECET);
-
-      if (paIsFatal) {
-        deInit(paECET);
-      } else {
-        // Reset error counter if it was not a fatal error
-        mErrorCounter = 0;
-      }
+      // the device controller keeps running, reset the error counter for the next errors
+      mErrorCounter = 0;
+      mState = EState::Running;
     }
   }
 
-  bool IOConfigFBController::init(CEventChainExecutionThread *const paECET, int paDelay) {
-    if (mController != nullptr) {
-      DEVLOG_ERROR("[IOConfigFBController] IOConfigFBController has already been initialized.\n");
+  bool IOConfigFBController::init(CEventChainExecutionThread *const paECET) {
+    if (mState != EState::Stopped) {
+      DEVLOG_ERROR("[IOConfigFBController] IOConfigFBController has already been initialized or is still stopping.\n");
       return false;
     }
 
-    mController = createDeviceController(getDevice()->getDeviceExecution());
+    mController.reset(createDeviceController(getDevice()->getDeviceExecution()));
     if (mController == nullptr) {
       DEVLOG_ERROR("[IOConfigFBController] Failed to create controller.\n");
       return false;
     }
 
     mController->mDelegate = this;
-    mController->setInitDelay(paDelay);
 
-    mStarting = true;
+    mState = EState::Starting;
     STATUS() = scmInitializing;
 
     setConfig();
@@ -141,7 +167,6 @@ namespace forte::io {
     if (paHandleDescriptor.mId.empty()) {
       return;
     }
-
     mController->addHandle(paHandleDescriptor);
   }
 
@@ -153,14 +178,15 @@ namespace forte::io {
     if (paError != nullptr) {
       STATUS() = CIEC_WSTRING(paError);
       DEVLOG_ERROR("[IOConfigFBController] Failed to start. Reason: %s\n", STATUS().getValue());
-      return onError(paECET, false);
+      onError(paECET, false);
+      return;
     }
 
     mErrorCounter = 0;
-    mStarting = false;
+    mState = EState::Running;
 
     QO() = true_BOOL;
-    STATUS() = CIEC_WSTRING(scmOK);
+    STATUS() = scmOK;
     sendOutputEvent(scmEventINITOID, paECET);
   }
 
@@ -168,17 +194,8 @@ namespace forte::io {
     stopped(paECET);
   }
 
-  void IOConfigFBController::deinitialize() {
-    mPerformRestart = false;
-    stopped(nullptr);
-    IOConfigFBBase::deinitialize();
-  }
-
-  void IOConfigFBController::deInit(CEventChainExecutionThread *const paECET) {
-    if (nullptr == mController) {
-      DEVLOG_ERROR("[IOConfigFBController] IOConfigFBController has already been stopped.\n");
-      return;
-    }
+  void IOConfigFBController::requestStop(CEventChainExecutionThread *const paECET, const EState paTarget) {
+    mState = paTarget;
     onStop(paECET);
   }
 
@@ -189,15 +206,35 @@ namespace forte::io {
     mController->mDelegate = nullptr;
     // always end the thread, also if it has just been started and is not running yet
     mController->endThread();
-    delete mController;
-    mController = nullptr;
-    mStarting = false;
+    mController.reset();
 
     STATUS() = scmStopped;
 
-    if (mPerformRestart) {
-      mPerformRestart = false;
-      init(paECET, mErrorCounter);
+    if (mState == EState::Restarting) {
+      startRestartTimer(paECET);
+    } else {
+      mState = EState::Stopped;
     }
+  }
+
+  void IOConfigFBController::startRestartTimer(CEventChainExecutionThread *const paECET) {
+    mState = EState::WaitingToRestart;
+    if (paECET != nullptr) {
+      setEventChainExecutor(paECET);
+    }
+    // determined before registering, so the timer never fires before this tick
+    mRestartDueTime = getTimer().getForteTime() + static_cast<uint_fast64_t>(mErrorCounter) * cgForteTicksPerSecond;
+    CIEC_TIME delay;
+    delay.setFromMilliSeconds(static_cast<CIEC_TIME::TValueType>(mErrorCounter) * 1000);
+    getTimer().registerOneShotTimedFB(this, delay);
+  }
+
+  void IOConfigFBController::deinitialize() {
+    // no timer entry may outlive the fb, unregistering an fb without a timer entry has no effect
+    getTimer().unregisterTimedFB(this);
+    mState = EState::Stopping;
+    stopped(nullptr);
+    mState = EState::Stopped;
+    IOConfigFBBase::deinitialize();
   }
 } // namespace forte::io
