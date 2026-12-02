@@ -21,6 +21,7 @@
 #include "forte/arch/forte_thread.h"
 #include "forte/io/mapper/io_handle.h"
 
+#include <atomic>
 #include <string>
 
 namespace forte::io {
@@ -221,7 +222,20 @@ namespace forte::io {
 
       void setInitDelay(int paDelay);
 
+      /*! @brief Ends the controller thread and waits for it
+       *
+       * Safe to call right after the thread has been started: the thread then returns before #init is called.
+       */
+      void endThread();
+
       int mInitDelay;
+
+      /*! @brief Workaround: set before the thread is ended, so a thread which is not running yet skips #init
+       *
+       * Needed because CThreadBase sets a thread alive only when it starts running, which overrides an end requested
+       * before. Can be replaced by isAlive() once CThreadBase sets the thread alive in start().
+       */
+      std::atomic<bool> mEndRequested;
 
       void addHandle(THandleList &paList, std::string const &paId, std::unique_ptr<IOHandle> paHandle);
 
