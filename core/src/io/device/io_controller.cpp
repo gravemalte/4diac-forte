@@ -22,21 +22,13 @@
 namespace forte::io {
   IODeviceController::IODeviceController(CDeviceExecution &paDeviceExecution) :
       CExternalEventHandler(paDeviceExecution),
-      mNotificationType(NotificationType::UnknownNotificationType),
-      mNotificationAttachment(nullptr),
-      mNotificationHandled(true),
       mError(nullptr),
       mDelegate(nullptr),
-      mInitDelay(0),
+      mState(EState::Initializing),
       mEndRequested(false) {
   }
 
   void IODeviceController::run() {
-    // Delay initialization
-    if (mInitDelay > 0) {
-      sleepThread(mInitDelay * 1000);
-    }
-
     if (mEndRequested) {
       // ended before the device was initialized, nothing to clean up
       return;
@@ -45,15 +37,15 @@ namespace forte::io {
     mError = init();
 
     if (!hasError()) {
-      notifyConfigFB(NotificationType::Success);
+      publishState(EState::Running);
 
       runLoop();
 
       if (hasError()) {
-        notifyConfigFB(NotificationType::Error, mError);
+        publishState(EState::Failed);
       }
     } else {
-      notifyConfigFB(NotificationType::Error, mError);
+      publishState(EState::Failed);
     }
 
     dropHandles();
@@ -95,23 +87,11 @@ namespace forte::io {
     return mError != nullptr;
   }
 
-  void IODeviceController::notifyConfigFB(NotificationType paType, const void *paAttachment) {
-    if (nullptr == mDelegate) {
-      DEVLOG_WARNING("[IODeviceController] No receiver for notification is available. Notification is dropped.\n");
-      return;
+  void IODeviceController::publishState(const EState paState) {
+    mState = paState;
+    if (IOConfigFBController *delegate = mDelegate; delegate != nullptr) {
+      startNewEventChain(delegate);
     }
-
-    if (!mNotificationHandled) {
-      DEVLOG_WARNING("[IODeviceController] Notification has not yet been handled by the configuration fb. Notification "
-                     "is dropped.\n");
-      return;
-    }
-
-    this->mNotificationType = paType;
-    this->mNotificationAttachment = paAttachment;
-
-    mNotificationHandled = false;
-    startNewEventChain(mDelegate);
   }
 
   void IODeviceController::checkForInputChanges() {
@@ -124,10 +104,6 @@ namespace forte::io {
         inputHandle->onChange();
       }
     }
-  }
-
-  void IODeviceController::setInitDelay(int paDelay) {
-    mInitDelay = paDelay;
   }
 
   void IODeviceController::endThread() {

@@ -35,7 +35,7 @@ namespace forte::io {
    *
    * Features:
    * - runs Device Controller in separate thread
-   * - thread safe communication with corresponding controller configuration fb (see #notifyConfigFB)
+   * - thread safe communication with the corresponding controller configuration fb (see #getState)
    * - base structure for safe startups and resets (see #init, #runLoop, and #deInit)
    * - automatic error handling and restart (see #IOConfigFBController)
    */
@@ -69,20 +69,21 @@ namespace forte::io {
           }
       };
 
-      enum class NotificationType {
-        UnknownNotificationType,
-        //! Notifies the configuration fb about a successful operation e.g. a successful startup.
-        Success,
-        //! Notifies the configuration about an error. It should be emitted during the init method or the runLoop
-        //! method.
-        Error,
-        //! Placeholder for custom hardware specific communication between the device and configuration fb
-        //! controller.
-        Custom
+      /*! @brief State of the device controller, published to its configuration fb
+       *
+       * The controller thread sets the state and wakes up the configuration fb, which then reads the current state.
+       * Wake-ups are not queued: when several changes happen before the fb looks, it sees the latest state.
+       * Failed is final.
+       */
+      enum class EState {
+        Initializing, //!< the thread has been started, #init has not finished yet
+        Running, //!< #init succeeded, #runLoop is running
+        Failed //!< #init failed or #runLoop returned with an error, see #mError
       };
-      NotificationType mNotificationType;
-      const void *mNotificationAttachment;
-      bool mNotificationHandled;
+
+      EState getState() const {
+        return mState;
+      }
 
       /*! @brief Sets the configuration of the controller
        *
@@ -129,18 +130,13 @@ namespace forte::io {
       virtual void deInit() = 0;
 
       bool hasError() const;
-      const char *mError;
 
-      /*! @brief Notifies the corresponding configuration fb about a startup or runtime event.
+      /*! @brief Error description of a failed #init or #runLoop
        *
-       * The method should not be used for time critical operations, such as a write operation of an output fb.
-       * You should avoid multiple messages in a short time period, as notifications are not yet queued but dropped.
-       *
-       * @param paType Type of notification
-       * @param paAttachment Attachment of notification. E.g. a const* char pointer should be attached to an Error
-       * notification.
+       * Must point to a string which outlives the controller (e.g., a static string), as the configuration fb reads it
+       * when the controller has failed.
        */
-      void notifyConfigFB(NotificationType paType, const void *paAttachment = nullptr);
+      const char *mError;
 
       using THandleList = std::vector<std::unique_ptr<IOHandle>>;
 
@@ -209,7 +205,12 @@ namespace forte::io {
       THandleList mOutputHandles;
 
     private:
-      IOConfigFBController *mDelegate;
+      std::atomic<IOConfigFBController *> mDelegate;
+
+      std::atomic<EState> mState;
+
+      //! Sets the state and wakes up the configuration fb
+      void publishState(EState paState);
 
       /*! @brief Drops all handle instances which were previously added by the #addHandle method
        *
@@ -220,15 +221,11 @@ namespace forte::io {
 
       void run() override;
 
-      void setInitDelay(int paDelay);
-
       /*! @brief Ends the controller thread and waits for it
        *
        * Safe to call right after the thread has been started: the thread then returns before #init is called.
        */
       void endThread();
-
-      int mInitDelay;
 
       /*! @brief Workaround: set before the thread is ended, so a thread which is not running yet skips #init
        *
