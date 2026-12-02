@@ -51,6 +51,9 @@ namespace forte::io {
     dropHandles();
     deInit();
 
+    // Do not return before the configuration fb ends the thread: a thread which returned on its own clears its
+    // handle in CThreadBase::runThread before it signals the join, so a concurrent end() could skip the join and the
+    // controller would be deleted while the thread still uses it.
     while (isAlive()) {
       sleepThread(10);
     }
