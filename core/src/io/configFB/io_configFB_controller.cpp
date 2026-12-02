@@ -187,9 +187,8 @@ namespace forte::io {
       return;
     }
     mController->mDelegate = nullptr;
-    if (mController->isAlive()) {
-      mController->end();
-    }
+    // always end the thread, also if it has just been started and is not running yet
+    mController->endThread();
     delete mController;
     mController = nullptr;
     mStarting = false;

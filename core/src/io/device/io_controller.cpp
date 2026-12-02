@@ -27,13 +27,19 @@ namespace forte::io {
       mNotificationHandled(true),
       mError(nullptr),
       mDelegate(nullptr),
-      mInitDelay(0) {
+      mInitDelay(0),
+      mEndRequested(false) {
   }
 
   void IODeviceController::run() {
     // Delay initialization
     if (mInitDelay > 0) {
       sleepThread(mInitDelay * 1000);
+    }
+
+    if (mEndRequested) {
+      // ended before the device was initialized, nothing to clean up
+      return;
     }
 
     mError = init();
@@ -122,6 +128,11 @@ namespace forte::io {
 
   void IODeviceController::setInitDelay(int paDelay) {
     mInitDelay = paDelay;
+  }
+
+  void IODeviceController::endThread() {
+    mEndRequested = true;
+    end();
   }
 
   void IODeviceController::dropHandles() {
