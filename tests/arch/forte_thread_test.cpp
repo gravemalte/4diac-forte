@@ -38,6 +38,8 @@ namespace forte::arch::test {
     // the first run ends when released, every later run runs until it is stopped and is still busy afterwards
     class CJoinRaceTestThread final : public CThread {
       public:
+        using CThread::hasJoinWaiters;
+
         std::atomic<int> mRuns{0};
         std::atomic<int> mFinishedRuns{0};
         std::atomic<bool> mReleaseFirstRun{false};
@@ -86,18 +88,16 @@ namespace forte::arch::test {
     // whatever the order, that join must end with the first run and end() must wait for the second one
     for (int i = 0; i < 200; ++i) {
       CJoinRaceTestThread thread;
-      std::atomic<bool> joining{false};
       std::atomic<bool> joined{false};
       thread.start();
-      std::thread joiner([&thread, &joining, &joined] {
-        joining = true;
+      std::jthread joiner([&thread, &joined] {
         thread.join();
         joined = true;
       });
-      while (!joining) {
-        std::this_thread::yield();
+      for (int j = 0; j < 1000 && !thread.hasJoinWaiters(); ++j) {
+        CThread::sleepThread(1);
       }
-      CThread::sleepThread(2); // let the joiner wait for the first run
+      BOOST_TEST(thread.hasJoinWaiters()); // the joiner waits for the first run before that run is released
       thread.mReleaseFirstRun = true;
       while (thread.mFinishedRuns < 1) {
         std::this_thread::yield();

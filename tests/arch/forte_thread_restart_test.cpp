@@ -57,6 +57,8 @@ namespace forte::test {
         //! upper bound per run so a lost stop fails the test instead of hanging it
         std::chrono::milliseconds mRunLimit{500ms};
 
+        using arch::CThread::hasJoinWaiters;
+
         ~CRestartProbeThread() override {
           end(); // run() is overridden here and uses this class's members, so the base destructor would end too late
         }
@@ -64,11 +66,13 @@ namespace forte::test {
       private:
         void run() override {
           static thread_local int runsOnThisThread = 0;
-          const int run = ++mRunsStarted;
+          const int run = mRunsStarted + 1; // runs follow each other, so only one thread writes mRunsStarted
           if (2 == run) {
             mSecondRunOnNewThread = (0 == runsOnThisThread);
           }
           ++runsOnThisThread;
+          // published after mSecondRunOnNewThread, so a test that sees the second run also sees where it runs
+          mRunsStarted = run;
 
           const auto limit = Clock::now() + mRunLimit;
           while (isAlive() && !mRelease && Clock::now() < limit) {
@@ -113,7 +117,7 @@ namespace forte::test {
     thread.start();
     BOOST_REQUIRE(waitFor([&] { return thread.mRunsStarted == 2; }, 1s));
 
-    std::thread releaser([&] {
+    std::jthread releaser([&] {
       std::this_thread::sleep_for(100ms);
       thread.mRelease = true;
     });
@@ -123,6 +127,8 @@ namespace forte::test {
     releaser.join();
   }
 
+  // Whether stop() comes before the new thread is scheduled is left to the scheduler: forcing that order would need a
+  // hook in the platform's thread creation. Against the code without the fix this failed in every one of 12 runs.
   BOOST_AUTO_TEST_CASE(stopRightAfterStartEndsTheRun) {
     int slowEnds = 0;
     for (int round = 0; round < 10; ++round) {
@@ -149,6 +155,13 @@ namespace forte::test {
     thread.stop();
     // the first run was told to stop but has not left run(), so the start() below meets it unwinding
     BOOST_REQUIRE(waitFor([&] { return thread.mFirstExitHeld.load(); }, 1s));
+    // a join() of the stopped run also waits for the run its thread starts again, as the thread still uses the object
+    std::atomic<int> finishedWhenJoined{-1};
+    std::jthread joiner([&] {
+      thread.join();
+      finishedWhenJoined = thread.mRunsFinished.load();
+    });
+    BOOST_REQUIRE(waitFor([&] { return thread.hasJoinWaiters(); }, 1s));
     // same guard CEventChainExecutionThread::changeExecutionState(Start) uses
     if (!thread.isAlive()) {
       thread.start();
@@ -158,6 +171,8 @@ namespace forte::test {
     BOOST_CHECK(!thread.mSecondRunOnNewThread);
     thread.end();
     BOOST_CHECK_EQUAL(thread.mRunsFinished.load(), 2);
+    joiner.join();
+    BOOST_CHECK_EQUAL(finishedWhenJoined.load(), 2);
   }
 
   // A join() belongs to the run that was active when it was called. When that run ends and the next one starts
@@ -170,15 +185,15 @@ namespace forte::test {
       thread.start();
       BOOST_REQUIRE(waitFor([&] { return thread.isAlive(); }, 1s));
 
-      std::atomic<bool> firstJoining{false};
       std::atomic<bool> firstJoined{false};
-      std::thread firstJoiner([&] {
-        firstJoining = true;
+      std::atomic<int> finishedWhenFirstJoined{-1};
+      std::jthread firstJoiner([&] {
         thread.join();
+        finishedWhenFirstJoined = thread.mRunsFinished.load();
         firstJoined = true;
       });
-      BOOST_REQUIRE(waitFor([&] { return firstJoining.load(); }, 1s));
-      std::this_thread::sleep_for(5ms); // lets the joiner register for the first run before that run ends
+      // the first run may only end once the join has registered for it
+      BOOST_REQUIRE(waitFor([&] { return thread.hasJoinWaiters(); }, 1s));
 
       thread.mRelease = true;
       // alive turns false in runThread() once run() has returned, just before the run ends
@@ -190,16 +205,21 @@ namespace forte::test {
       if (thread.mSecondRunOnNewThread) {
         ++newThreadRounds;
         BOOST_CHECK_MESSAGE(waitFor([&] { return firstJoined.load(); }, 1s), "round " << round);
+        BOOST_CHECK_MESSAGE(1 == finishedWhenFirstJoined, "round " << round);
 
         std::atomic<bool> secondJoined{false};
-        std::thread secondJoiner([&] {
+        std::atomic<int> finishedWhenSecondJoined{-1};
+        std::jthread secondJoiner([&] {
           thread.join();
+          finishedWhenSecondJoined = thread.mRunsFinished.load();
           secondJoined = true;
         });
-        std::this_thread::sleep_for(20ms);
+        // the first join has left, so a registered waiter is the second one
+        BOOST_CHECK_MESSAGE(waitFor([&] { return thread.hasJoinWaiters(); }, 1s), "round " << round);
         BOOST_CHECK_MESSAGE(!secondJoined, "round " << round);
         thread.stop();
         secondJoiner.join();
+        BOOST_CHECK_MESSAGE(2 == finishedWhenSecondJoined, "round " << round);
       } else {
         thread.stop();
       }
