@@ -92,8 +92,27 @@ namespace forte::io {
        */
       virtual void setConfig(Config *paConfig) = 0;
 
+      /*! @brief Lets a process interface fb bound to an input handle emit its indication event
+       *
+       * Called when the value of an input handle has changed (see #checkForInputChanges and IOHandle::onChange) or
+       * when an fb is bound to an input which is already set. Starts a new event chain for the fb, so the fb reads the
+       * new value and emits its IND event in its own event chain execution thread. Safe to call from the controller
+       * thread.
+       *
+       * @param paObserver Observer of the input handle, must be a CProcessInterfaceFB
+       */
       void fireIndicationEvent(IOObserver &paObserver);
 
+      /*! @brief Called after an output fb has written a new value into an output handle
+       *
+       * The new value is already stored in the handle (e.g., in the process image of an IOHandleBit). Override the
+       * method to write it to the hardware or to trigger the next write cycle (see IODevicePollController).
+       *
+       * @attention Called in the event chain execution thread of the writing fb, not in the controller thread. Keep it
+       * short and synchronize the access to data shared with #runLoop.
+       *
+       * @param paHandle Output handle which has been written
+       */
       virtual void handleChangeEvent(IOHandle *paHandle);
 
     protected:
@@ -105,6 +124,9 @@ namespace forte::io {
        * All required hardware libraries should be started and checked for errors.
        * If the system requires an initialization sequence which is executed once at startup, place it here.
        * In case of an error, return an error description.
+       *
+       * All resources needed while the device runs are acquired here and released in #deInit. Hold them in RAII
+       * members where possible. #deInit is called once after every call of this method, also if it failed.
        *
        * @return nullptr if the initialization was successful. Otherwise return an error description.
        */
@@ -126,6 +148,8 @@ namespace forte::io {
        *
        * Stops all initialized hardware libraries.
        * Frees the allocated resources of the controller.
+       * Called once after every call of #init on the controller thread, also if #init failed. It must therefore handle
+       * partially acquired resources.
        */
       virtual void deInit() = 0;
 
