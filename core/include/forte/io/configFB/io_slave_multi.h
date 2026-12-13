@@ -41,18 +41,6 @@ namespace forte::io {
       ~IOConfigFBMultiSlave() override;
 
     protected:
-      CIEC_BOOL &QI() {
-        return *static_cast<CIEC_BOOL *>(getDI(0));
-      }
-
-      CIEC_BOOL &QO() {
-        return *static_cast<CIEC_BOOL *>(getDO(0));
-      }
-
-      CIEC_WSTRING &STATUS() {
-        return *static_cast<CIEC_WSTRING *>(getDO(1));
-      }
-
       static const TEventID scmEventMAPID = 0;
 
       static const TEventID scmEventMAPOID = 0;
@@ -88,7 +76,6 @@ namespace forte::io {
 
       void initHandle(IODeviceController::HandleDescriptor &paHandleDescriptor);
 
-      static const CIEC_WSTRING scmOK;
       static const char *const scmMasterNotFound;
 
       size_t mIndex;
@@ -107,7 +94,8 @@ namespace forte::io {
 
       const char *handleInitEvent();
 
-      static const CIEC_WSTRING scmStopped;
+      void shutdownIO() final;
+
       static const char *const scmNotFound;
       static const char *const scmIncorrectType;
       static const char *const scmCreateSlaveHandlerFailed;
