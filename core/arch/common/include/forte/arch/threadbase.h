@@ -71,6 +71,8 @@ namespace forte::arch {
       /*! \brief Waits for the Thread to finish its execution.
        *
        *  This function waits till the execution in the thread decides to end the execution. Blocks the caller!!!
+       *  A start() that arrives while a stopped run is still unwinding makes the same thread run again; join() then
+       *  also waits for that run, because the thread keeps using this object until it has left it.
        */
       void join();
 
@@ -121,6 +123,12 @@ namespace forte::arch {
        */
       static void runThread(CThreadBase *paThread);
 
+      //! true while a caller waits in join(); lets tests release a run only once a join() has registered for it
+      bool hasJoinWaiters() {
+        util::CCriticalRegion runRegion(mRunSync);
+        return nullptr != mJoinWaiters;
+      }
+
       /*! \brief Pointer to the memory to be used for this thread'mSuspendSemaphore stack
        *
        *  This pointer is only not 0 if the stack is to be allocated by the architecture specific class.
@@ -166,10 +174,23 @@ namespace forte::arch {
       struct SJoinWaiter {
           CSemaphore mRunEnded;
           SJoinWaiter *mNext;
+          //! set by the ending run while it holds mRunSync; join() returns only once this is set
+          bool mWoken = false;
       };
 
       //! callers waiting for the current run to end, guarded by mRunSync
       SJoinWaiter *mJoinWaiters;
+
+      /*! \brief Fallback for a join() whose own semaphore could not be created.
+       *
+       *  Creating a semaphore allocates on some platforms (e.g., FreeRTOS, Win32); if that fails, waiting on it returns
+       *  at once. join() then waits on this one, created once with the object, in short steps until its run has ended,
+       *  instead of returning while the ending run may still use its waiter.
+       */
+      CSemaphore mJoinFallback;
+
+      //! how often a join() on mJoinFallback checks whether its run has ended, in nanoseconds (1 ms)
+      static constexpr TForteUInt64 scmJoinFallbackPoll = 1000000;
 
       TThreadHandle mThreadHandle;
 
@@ -202,7 +223,8 @@ namespace forte::arch {
       /*! \brief True from start() until the thread has left its last run.
        *
        *  The same object may run several times (e.g., a resource's ECET across Stop -> Start). join() waits only while
-       *  this is set, and only for the run that was active when it was called.
+       *  this is set, and only until the thread that was running when it was called has left this object. A run that
+       *  this thread starts again for a start() during its unwinding is part of that, a run on a new thread is not.
        */
       bool mRunActive;
 
@@ -291,9 +313,18 @@ namespace forte::arch {
     }
     // not holding mRunSync while waiting: the ending run needs it to wake the waiters
     waiter.mRunEnded.waitIndefinitely();
-    // The ending run wakes the waiters while it still holds mRunSync. Wait until it has released the lock, so neither
-    // this object nor the waiter on this stack is destroyed while the run still uses it.
-    util::CCriticalRegion runRegion(mRunSync);
+    for (;;) {
+      {
+        // The ending run wakes the waiters while it still holds mRunSync. Taking the lock here waits until it has
+        // released it, so neither this object nor the waiter on this stack is destroyed while the run still uses it.
+        util::CCriticalRegion runRegion(mRunSync);
+        if (waiter.mWoken) {
+          return;
+        }
+      }
+      // the wait above returned without a wake-up: the waiter's semaphore could not be created
+      mJoinFallback.timedWait(scmJoinFallbackPoll);
+    }
   }
 
   template<typename TThreadHandle, TThreadHandle nullHandle, typename ThreadDeletePolicy>
@@ -320,7 +351,11 @@ namespace forte::arch {
           paThread->mRunActive = false;
           // a woken caller blocks on mRunSync before it leaves join(), so the waiters stay valid while this loop runs
           for (SJoinWaiter *waiter = paThread->mJoinWaiters; nullptr != waiter; waiter = waiter->mNext) {
+            waiter->mWoken = true;
             waiter->mRunEnded.inc();
+          }
+          if (nullptr != paThread->mJoinWaiters) {
+            paThread->mJoinFallback.inc();
           }
           paThread->mJoinWaiters = nullptr;
         }
