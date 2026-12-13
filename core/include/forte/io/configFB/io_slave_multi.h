@@ -11,6 +11,7 @@
  *   Johannes Messmer - initial API and implementation and/or initial documentation
  *   Jose Cabral - Cleaning of namespaces
  *   Zijun Tang - add createSlaveHandler() hook and generic FB constructor
+ *   Malte Grave - Attach to and detach from the master, cleanup on deletion
  *******************************************************************************/
 
 #pragma once
@@ -22,7 +23,14 @@
 
 namespace forte::io {
 
+  /*! @brief Slave configuration fb attached to the bus adapter chain of an #IOConfigFBMultiMaster
+   *
+   * The slave owns no device controller. It uses the device controller of its master while it is attached, i.e., from
+   * its successful lookup on INIT+ until INIT-, its deletion, or the deletion of the master.
+   */
   class IOConfigFBMultiSlave : public IOConfigFBBase {
+      friend class IOConfigFBMultiMaster;
+
     public:
       IOConfigFBMultiSlave(const TForteUInt8 *const paSlaveConfigurationIO,
                            const TForteUInt8 paSlaveConfigurationIONum,
@@ -64,6 +72,10 @@ namespace forte::io {
         return nullptr;
       }
 
+      /*! @brief Removes everything the slave added to the device controller of its master (e.g., its device handler)
+       *
+       * Called while the slave is attached and the device controller of the master still exists.
+       */
       virtual void deInit() {
         // do nothing
       }
@@ -94,8 +106,17 @@ namespace forte::io {
 
       const char *handleInitEvent();
 
+      void attachToMaster(IOConfigFBMultiMaster &paMaster);
+
+      /*! @brief Stops the slave and detaches it from its master
+       *
+       * Called on INIT-, on deletion of the slave, and on deletion of the master.
+       */
+      void detachFromMaster();
+
       void shutdownIO() final;
 
+      static const char *const scmMasterNotRunning;
       static const char *const scmNotFound;
       static const char *const scmIncorrectType;
       static const char *const scmCreateSlaveHandlerFailed;
