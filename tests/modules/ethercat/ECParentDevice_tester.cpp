@@ -12,13 +12,13 @@
  *
  * Contributors:
  *   Tim Grocki - initial tests
+ *   Malte Grave - adapted to the device controller owned by the fb
  *******************************************************************************/
 
 #include <boost/test/unit_test.hpp>
 
 #include <limits>
 
-#include "../../core/fbtests/fbtesterglobalfixture.h"
 #include "../../../modules/ethercat/handler/bus.h"
 #include "../../../modules/ethercat/device/ec_device.h"
 #include "../../../modules/ethercat/device/ec_module.h"
@@ -32,7 +32,7 @@ namespace forte::eclipse4diac::io::ethercat {
     // Bus handler that frees its registered devices when the test ends
     class TestBusHandler : public ECBusHandler {
       public:
-        TestBusHandler() : ECBusHandler(test::CFBTestDataGlobalFixture::getDevice().getDeviceExecution()) {
+        TestBusHandler() {
         }
 
         ~TestBusHandler() override {

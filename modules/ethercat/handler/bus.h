@@ -10,6 +10,7 @@
  * Contributors:
  *   Zijun Tang - initial API and implementation
  *   Tim Grocki - signed UpdateInterval
+ *   Malte Grave - restartable bus handler
  *******************************************************************************/
 
 #pragma once
@@ -31,7 +32,9 @@ namespace forte::eclipse4diac::io::ethercat {
   class ECBusHandler : public forte::io::IODeviceMultiController {
 
     public:
-      explicit ECBusHandler(CDeviceExecution &paDeviceExecution);
+      ECBusHandler();
+      //! defined where EsiCatalog and EsiIoConfigurator are complete
+      ~ECBusHandler() override;
 
       struct Config : IODeviceController::Config {
         unsigned int mECControllerId;

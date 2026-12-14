@@ -12,6 +12,7 @@
  *
  * Contributors:
  *   Tim Grocki - added tests for createIOHandle
+ *   Malte Grave - adapted to the device controller owned by the fb
  *******************************************************************************/
 
 #include <boost/test/unit_test.hpp>
@@ -29,7 +30,6 @@
 #include "../../../modules/ethercat/handler/bus.h"
 #include "../../../modules/ethercat/utils/esi_catalog.h"
 #include "../../../modules/ethercat/utils/esi_io_configurator.h"
-#include "../../core/fbtests/fbtesterglobalfixture.h"
 
 namespace forte::eclipse4diac::io::ethercat {
 
@@ -105,7 +105,7 @@ namespace forte::eclipse4diac::io::ethercat {
   BOOST_AUTO_TEST_CASE(createIOHandleKeepsAHandleRegisteredUnderTheSameId) {
     const std::string id("createIOHandleTestId");
     forte::io::IOMapper &mapper = forte::io::IOMapper::getInstance();
-    TestBus bus(forte::test::CFBTestDataGlobalFixture::getDevice().getDeviceExecution());
+    TestBus bus;
     PlaceholderHandle registered(bus);
     BOOST_TEST(mapper.registerHandle(id, registered));
 
@@ -122,7 +122,7 @@ namespace forte::eclipse4diac::io::ethercat {
   BOOST_AUTO_TEST_CASE(addHandleWithAConfiguredDeviceKeepsAHandleRegisteredUnderTheSameId) {
     const std::string id("createIOHandleTestId");
     forte::io::IOMapper &mapper = forte::io::IOMapper::getInstance();
-    TestBus bus(forte::test::CFBTestDataGlobalFixture::getDevice().getDeviceExecution());
+    TestBus bus;
     PlaceholderHandle registered(bus);
     BOOST_TEST(mapper.registerHandle(id, registered));
 

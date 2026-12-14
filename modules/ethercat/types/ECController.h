@@ -9,6 +9,7 @@
  *
  * Contributors:
  *   Zijun Tang - initial API and implementation
+ *   Malte Grave - owns its bus handler
  *******************************************************************************/
 
 #pragma once
@@ -19,6 +20,7 @@
 #include "forte/datatypes/forte_wstring.h"
 #include "forte/datatypes/forte_time.h"
 #include "ECBusAdapter.h"
+#include "../handler/bus.h"
 
 namespace forte::eclipse4diac::io::ethercat {
 
@@ -26,6 +28,9 @@ namespace forte::eclipse4diac::io::ethercat {
       DECLARE_FIRMWARE_FB(FORTE_ECController)
 
     private:
+      //! Constructed after the base class, which only stores a reference to it
+      ECBusHandler mBusHandler;
+
       static const TEventID scmEventINITID = 0;
       static const TEventID scmEventREQID = 1;
       static const TEventID scmEventINITO = 0;
@@ -38,8 +43,6 @@ namespace forte::eclipse4diac::io::ethercat {
       void setInitialValues() override;
 
     protected:
-      forte::io::IODeviceController *createDeviceController(CDeviceExecution &paDeviceExecution) override;
-
       void setConfig() override;
 
       void onStartup(CEventChainExecutionThread *const paECET) override;

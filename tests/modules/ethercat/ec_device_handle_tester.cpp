@@ -12,12 +12,12 @@
  *
  * Contributors:
  *   Tim Grocki - initial API and implementation
+ *   Malte Grave - adapted to the device controller owned by the fb
  *******************************************************************************/
 #include <boost/test/unit_test.hpp>
 
 #include <array>
 
-#include "../../core/fbtests/fbtesterglobalfixture.h"
 #include "../../../modules/ethercat/device/bus_device_handler.h"
 #include "../../../modules/ethercat/device/handle.h"
 #include "../../../modules/ethercat/handler/bus.h"
@@ -52,7 +52,7 @@ namespace forte::eclipse4diac::io::ethercat {
     };
 
     struct ECDeviceHandleFixture {
-        ECBusHandler mBus{test::CFBTestDataGlobalFixture::getDevice().getDeviceExecution()};
+        ECBusHandler mBus;
         CTestDeviceHandler mDevice{mBus, 4};
     };
   } // namespace

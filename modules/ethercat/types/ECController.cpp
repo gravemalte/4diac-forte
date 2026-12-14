@@ -10,6 +10,7 @@
  * Contributors:
  *   Zijun Tang - initial API and implementation
  *   Tim Grocki - pass the signed UpdateInterval
+ *   Malte Grave - owns its bus handler
  *******************************************************************************/
 
 #include "ECController.h"
@@ -45,7 +46,7 @@ namespace forte::eclipse4diac::io::ethercat {
   }
 
   FORTE_ECController::FORTE_ECController(const forte::StringId paInstanceNameId, CFBContainer &paContainer) :
-      IOConfigFBMultiMaster(paContainer, cFBInterfaceSpec, paInstanceNameId),
+      IOConfigFBMultiMaster(paContainer, cFBInterfaceSpec, paInstanceNameId, mBusHandler),
       var_QI(0_BOOL),
       var_Enable(0_BOOL),
       var_ControllerId(0_UINT),
@@ -146,17 +147,13 @@ namespace forte::eclipse4diac::io::ethercat {
     return (paIndex == 0) ? &var_BusAdapterOut : nullptr;
   }
 
-  forte::io::IODeviceController *FORTE_ECController::createDeviceController(CDeviceExecution &paDeviceExecution) {
-    return new ECBusHandler(paDeviceExecution);
-  }
-
   void FORTE_ECController::setConfig() {
     ECBusHandler::Config config;
     config.mECControllerId = var_ControllerId.operator TForteUInt16();
     config.mUpdateInterval = var_UpdateInterval.getInMicroSeconds();
     DEVLOG_INFO("ECControllerId is:%u, and UpdateInterval is: %lld\n", config.mECControllerId,
                 static_cast<long long>(config.mUpdateInterval));
-    getDeviceController()->setConfig(&config);
+    mBusHandler.setConfig(&config);
   }
 
   void FORTE_ECController::onStartup(CEventChainExecutionThread *const paECET) {
@@ -166,8 +163,8 @@ namespace forte::eclipse4diac::io::ethercat {
 
   EMGMResponse FORTE_ECController::changeExecutionState(EMGMCommandType paCommand) {
     if (paCommand == EMGMCommandType::Kill || paCommand == EMGMCommandType::Stop) {
-      if (auto *bus = static_cast<ECBusHandler *>(getDeviceController()); bus != nullptr) {
-        bus->enableECCycle(false);
+      if (isDeviceControllerStarted()) {
+        mBusHandler.enableECCycle(false);
       }
     }
 
@@ -178,9 +175,8 @@ namespace forte::eclipse4diac::io::ethercat {
     if (paEIID == scmEventREQID) {
       // Align with legacy EtherCAT behavior: REQ toggles cyclic bus execution.
       readInputData(paEIID);
-      auto *bus = static_cast<ECBusHandler *>(getDeviceController());
-      if (bus != nullptr) {
-        bus->enableECCycle(var_Enable);
+      if (isDeviceControllerStarted()) {
+        mBusHandler.enableECCycle(var_Enable);
       }
       sendOutputEvent(scmEventCNF, paECET);
     }

@@ -12,6 +12,7 @@
  *
  * Contributors:
  *   Tim Grocki - added tests for dropHandles
+ *   Malte Grave - adapted to the device controller owned by the fb
  *******************************************************************************/
 
 #include <boost/test/unit_test.hpp>
@@ -28,7 +29,6 @@
 #include "../../../modules/ethercat/handler/bus.h"
 #include "../../../modules/ethercat/utils/esi_catalog.h"
 #include "../../../modules/ethercat/utils/esi_io_configurator.h"
-#include "../../core/fbtests/fbtesterglobalfixture.h"
 
 namespace forte::eclipse4diac::io::ethercat {
 
@@ -90,7 +90,7 @@ namespace forte::eclipse4diac::io::ethercat {
 
   // dropHandles has to release the PDO entry so a later handle can bind it.
   BOOST_AUTO_TEST_CASE(dropHandlesReleasesTheEntryForAnotherHandle) {
-    ShutdownBus bus(forte::test::CFBTestDataGlobalFixture::getDevice().getDeviceExecution());
+    ShutdownBus bus;
     // shutDown deletes the handler.
     auto *device = new ECDeviceHandler(bus, ECBusDeviceHandler::ECDevice, cDeviceIndex);
     bus.addDevice(device);

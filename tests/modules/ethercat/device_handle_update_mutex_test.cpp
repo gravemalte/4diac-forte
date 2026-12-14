@@ -12,6 +12,7 @@
  *
  * Contributors:
  *   Tim Grocki - initial tests
+ *   Malte Grave - adapted to the device controller owned by the fb
  *******************************************************************************/
 
 #include <boost/test/unit_test.hpp>
@@ -37,7 +38,6 @@
 #include "../../../modules/ethercat/handler/bus.h"
 #include "../../../modules/ethercat/utils/esi_catalog.h"
 #include "../../../modules/ethercat/utils/esi_io_configurator.h"
-#include "../../core/fbtests/fbtesterglobalfixture.h"
 
 namespace forte::eclipse4diac::io::ethercat {
 
@@ -146,7 +146,7 @@ namespace forte::eclipse4diac::io::ethercat {
     };
 
     struct ReentrantSetup {
-        ShutdownBus mBus{forte::test::CFBTestDataGlobalFixture::getDevice().getDeviceExecution()};
+        ShutdownBus mBus;
         ECDeviceHandler &mDevice = addDevice(mBus, 0, 2);
         ReentrantGetObserver mObserver;
         std::vector<uint8_t> mDomain{0x34, 0x12};
@@ -157,7 +157,7 @@ namespace forte::eclipse4diac::io::ethercat {
   BOOST_AUTO_TEST_SUITE(ECDeviceHandleUpdateMutex_Tests)
 
   BOOST_AUTO_TEST_CASE(setGetRoundTripWord) {
-    ShutdownBus busHandler(forte::test::CFBTestDataGlobalFixture::getDevice().getDeviceExecution());
+    ShutdownBus busHandler;
     ECDeviceHandler &device = addDevice(busHandler, 2, 0);
     ECDeviceHandle *handle = addHandle(busHandler, device, forte::io::IOMapper::Out, CIEC_ANY::e_WORD, 16);
     BOOST_TEST_REQUIRE(handle != nullptr);
@@ -175,7 +175,7 @@ namespace forte::eclipse4diac::io::ethercat {
   }
 
   BOOST_AUTO_TEST_CASE(concurrentSetAndUpdateDoesNotTearWord) {
-    ShutdownBus busHandler(forte::test::CFBTestDataGlobalFixture::getDevice().getDeviceExecution());
+    ShutdownBus busHandler;
     ECDeviceHandler &device = addDevice(busHandler, 2, 0);
     ECDeviceHandle *handle = addHandle(busHandler, device, forte::io::IOMapper::Out, CIEC_ANY::e_WORD, 16);
     BOOST_TEST_REQUIRE(handle != nullptr);
@@ -216,7 +216,7 @@ namespace forte::eclipse4diac::io::ethercat {
   }
 
   BOOST_AUTO_TEST_CASE(concurrentSetAndUpdateDoesNotTearDWord) {
-    ShutdownBus busHandler(forte::test::CFBTestDataGlobalFixture::getDevice().getDeviceExecution());
+    ShutdownBus busHandler;
     ECDeviceHandler &device = addDevice(busHandler, 4, 0);
     ECDeviceHandle *handle = addHandle(busHandler, device, forte::io::IOMapper::Out, CIEC_ANY::e_DWORD, 32);
     BOOST_TEST_REQUIRE(handle != nullptr);
@@ -257,7 +257,7 @@ namespace forte::eclipse4diac::io::ethercat {
   }
 
   BOOST_AUTO_TEST_CASE(inputSyncAndGetRoundTrip) {
-    ShutdownBus busHandler(forte::test::CFBTestDataGlobalFixture::getDevice().getDeviceExecution());
+    ShutdownBus busHandler;
     ECDeviceHandler &device = addDevice(busHandler, 0, 2);
     ECDeviceHandle *handle = addHandle(busHandler, device, forte::io::IOMapper::In, CIEC_ANY::e_WORD, 16);
     BOOST_TEST_REQUIRE(handle != nullptr);

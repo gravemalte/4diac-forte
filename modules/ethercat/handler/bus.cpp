@@ -10,6 +10,7 @@
  * Contributors:
  *   Zijun Tang - initial API and implementation
  *   Tim Grocki - replace an invalid UpdateInterval, limit it to 1 s
+ *   Malte Grave - restartable bus handler
  *******************************************************************************/
 
 // #include <sched.h>
@@ -50,8 +51,7 @@ namespace forte::eclipse4diac::io::ethercat {
 
   } // namespace
 
-  ECBusHandler::ECBusHandler(CDeviceExecution &paDeviceExecution) :
-      IODeviceMultiController(paDeviceExecution),
+  ECBusHandler::ECBusHandler() :
       mECController(nullptr),
       mECDomain(nullptr),
       mECDomainPd(nullptr),
@@ -62,6 +62,8 @@ namespace forte::eclipse4diac::io::ethercat {
       mEsiCatalog(std::make_unique<EsiCatalog>()),
       mEsiIoConfigurator(std::make_unique<EsiIoConfigurator>(*mEsiCatalog)) {
   }
+
+  ECBusHandler::~ECBusHandler() = default;
 
   void ECBusHandler::setConfig(struct IODeviceController::Config *paConfig) {
     if (isAlive()) {
@@ -146,7 +148,16 @@ namespace forte::eclipse4diac::io::ethercat {
   }
 
   const char *ECBusHandler::init() {
+    // the bus handler is started again after a stop, reset what the previous run has left
     mInitializedFlag = false;
+    mLoopPreparedFlag = false;
+    mIsShuttingDown = false;
+    mECDomain = nullptr;
+    mECDomainPd = nullptr;
+    if (mEsiCatalog == nullptr) {
+      mEsiCatalog = std::make_unique<EsiCatalog>();
+      mEsiIoConfigurator = std::make_unique<EsiIoConfigurator>(*mEsiCatalog);
+    }
 
     mECController = ecrt_request_master(mConfig.mECControllerId);
     if (mECController == nullptr) {
@@ -171,6 +182,8 @@ namespace forte::eclipse4diac::io::ethercat {
       return;
     }
     mIsShuttingDown = true;
+    // the next run waits for a new REQ with Enable, as before its first one
+    mEnableFlag = false;
     DEVLOG_INFO("ECBusHandler deInit!\n");
     if (mDevices.empty() && mECController == nullptr) {
       return;
