@@ -9,6 +9,7 @@
  *
  * Contributors:
  *   Jörg Walter - initial implementation
+ *   Malte Grave - one device controller per configuration fb
  *******************************************************************************/
 
 #pragma once
@@ -19,7 +20,7 @@ namespace forte::eclipse4diac::io::gpiochip {
 
   class GPIOChipController : public forte::io::IODeviceController {
     public:
-      explicit GPIOChipController(CDeviceExecution &paDeviceExecution) : IODeviceController(paDeviceExecution) {};
+      GPIOChipController() = default;
 
       struct Config : IODeviceController::Config {
           unsigned int mChipNumber = 0;

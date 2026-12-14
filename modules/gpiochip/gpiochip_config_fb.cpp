@@ -8,6 +8,7 @@
  *
  * Contributors:
  *   Jörg Walter - initial implementation
+ *   Malte Grave - one device controller per configuration fb
  *******************************************************************************/
 
 #include "gpiochip_config_fb.h"
@@ -40,7 +41,7 @@ namespace forte::eclipse4diac::io::gpiochip {
   DEFINE_FIRMWARE_FB(FORTE_GPIOChip, "eclipse4diac::io::gpiochip::GPIOChip"_STRID)
 
   FORTE_GPIOChip::FORTE_GPIOChip(const forte::StringId paInstanceNameId, CFBContainer &paContainer) :
-      IOConfigFBController(paContainer, cFBInterfaceSpec, paInstanceNameId),
+      IOConfigFBController(paContainer, cFBInterfaceSpec, paInstanceNameId, mDeviceController),
       var_QI(0_BOOL),
       var_VALUE(""_STRING),
       var_ChipNumber(0_UINT),
@@ -158,10 +159,6 @@ namespace forte::eclipse4diac::io::gpiochip {
     return nullptr;
   }
 
-  forte::io::IODeviceController *FORTE_GPIOChip::createDeviceController(CDeviceExecution &paDeviceExecution) {
-    return new GPIOChipController(paDeviceExecution);
-  }
-
   void FORTE_GPIOChip::setConfig() {
     GPIOChipController::Config config;
     config.mChipNumber = TForteUInt16(var_ChipNumber);
@@ -169,7 +166,7 @@ namespace forte::eclipse4diac::io::gpiochip {
     config.mReadWriteMode = GPIOChipController::Config::ReadWriteMode(TForteUInt16(var_ReadWriteMode));
     config.mBiasMode = GPIOChipController::Config::BiasMode(TForteUInt16(var_BiasMode));
     config.mActiveLow = var_ActiveLow;
-    getDeviceController()->setConfig(&config);
+    mDeviceController.setConfig(&config);
   }
 
   void FORTE_GPIOChip::onStartup(CEventChainExecutionThread *const paECET) {

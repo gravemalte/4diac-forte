@@ -8,6 +8,7 @@
  *
  * Contributors:
  *   Jörg Walter - initial implementation
+ *   Malte Grave - one device controller per configuration fb
  *******************************************************************************/
 
 #pragma once
@@ -18,6 +19,7 @@
 #include "forte/datatypes/forte_uint.h"
 #include "forte/datatypes/forte_wstring.h"
 #include "forte/io/configFB/io_configFB_controller.h"
+#include "gpiochip_controller.h"
 
 namespace forte::eclipse4diac::io::gpiochip {
 
@@ -25,6 +27,9 @@ namespace forte::eclipse4diac::io::gpiochip {
       DECLARE_FIRMWARE_FB(FORTE_GPIOChip)
 
     private:
+      //! Constructed after the base class, which only stores a reference to it
+      GPIOChipController mDeviceController;
+
       static const TEventID scmEventINITOID = 0;
       static const TEventID scmEventINDID = 1;
       static const TEventID scmEventINITID = 0;
@@ -68,8 +73,6 @@ namespace forte::eclipse4diac::io::gpiochip {
       CDataConnection *getDOConUnchecked(TPortId) override;
 
     protected:
-      forte::io::IODeviceController *createDeviceController(CDeviceExecution &paDeviceExecution) override;
-
       void setConfig() override;
 
       void onStartup(CEventChainExecutionThread *const paECET) override;
