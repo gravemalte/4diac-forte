@@ -31,4 +31,27 @@ namespace forte::io {
     onDeinitialize();
     CEventSourceFB::deinitialize();
   }
+
+  EMGMResponse IOConfigFBBase::changeExecutionState(const EMGMCommandType paCommand) {
+    const EMGMResponse response = CEventSourceFB::changeExecutionState(paCommand);
+    if (paCommand == EMGMCommandType::Kill && (response == EMGMResponse::Ready || getState() == E_FBStates::Stopped)) {
+      shutdownIO();
+      QO() = false_BOOL;
+      STATUS() = scmStopped;
+      return response;
+    }
+    if (response != EMGMResponse::Ready) {
+      return response;
+    }
+    switch (paCommand) {
+      case EMGMCommandType::Stop: onExecutionStopped(); break;
+      case EMGMCommandType::Start: onExecutionStarted(); break;
+      case EMGMCommandType::Reset:
+        shutdownIO();
+        setInitialValues();
+        break;
+      default: break;
+    }
+    return response;
+  }
 } // namespace forte::io

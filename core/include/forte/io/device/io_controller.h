@@ -75,13 +75,13 @@ namespace forte::io {
        * Wake-ups are not queued: when several changes happen before the fb looks, it sees the latest state.
        * Failed is final.
        */
-      enum class EState {
+      enum class ControllerState {
         Initializing, //!< the thread has been started, #init has not finished yet
         Running, //!< #init succeeded, #runLoop is running
         Failed //!< #init failed or #runLoop returned with an error, see #mError
       };
 
-      EState getState() const {
+      ControllerState getState() const {
         return mState;
       }
 
@@ -138,6 +138,8 @@ namespace forte::io {
        * In case of a runtime error, set the #error property.
        * It should always check if the controller is still active (#isAlive method).
        * If the controller got inactive or an error occurred, the method should return.
+       * Returning without an error while the controller is still active is reported as error "Run loop ended
+       * unexpectedly", as no IO happens anymore.
        *
        * @attention Never use While(true) loops without any sleep methods. They would consume all processing power
        * and slow down FORTE.
@@ -231,10 +233,10 @@ namespace forte::io {
     private:
       std::atomic<IOConfigFBController *> mDelegate;
 
-      std::atomic<EState> mState;
+      std::atomic<ControllerState> mState;
 
       //! Sets the state and wakes up the configuration fb
-      void publishState(EState paState);
+      void publishState(ControllerState paState);
 
       /*! @brief Drops all handle instances which were previously added by the #addHandle method
        *

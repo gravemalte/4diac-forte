@@ -16,10 +16,12 @@
  *   Thomas Öllinger  - use PARAMS to reference to I/O configuration
  *   Alois Zoitl      - removed old process interface structure, added common
  *                      interface elements
+ *   Malte Grave      - Indication of inputs changed while the FB was stopped
  *******************************************************************************/
 
 #include "forte/io/processinterfacefb.h"
 #include "forte/io/mapper/io_handle.h"
+#include "forte/device.h"
 
 using namespace std::string_literals;
 
@@ -147,6 +149,10 @@ namespace forte::io {
 
     mIsReady = false;
     return false_BOOL;
+  }
+
+  void CProcessInterfaceFB::startIndicationEventChain() {
+    getDevice()->getDeviceExecution().startNewEventChain(this);
   }
 
   bool CProcessInterfaceFB::onChange() {

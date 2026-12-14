@@ -33,6 +33,13 @@ namespace forte::io {
    * - Resources that live as long as the FB belong into the FB: acquire them in the constructor or in initialize() and
    *   release them in #onDeinitialize.
    * - Never release resources in onStop() (only the INIT- protocol for attached FBs) or in the destructor.
+   *
+   * Execution state changes of the FB:
+   * - Stop: all IO keeps running and outputs hold their last values. Events for the stopped FB are not processed.
+   * - Start: the FB continues where it was stopped (see #onExecutionStarted).
+   * - Kill: all IO of the FB is stopped synchronously (#shutdownIO), as on deletion. After Reset and Start the FB can
+   *   be initialized again.
+   * - Reset: all IO still running after a Stop is stopped synchronously, then the initial values are set.
    */
   class IOConfigFBBase : public CEventSourceFB {
     public:
@@ -47,6 +54,8 @@ namespace forte::io {
        * (#onDeinitialize) and finally deinitializes the function block.
        */
       void deinitialize() final;
+
+      EMGMResponse changeExecutionState(EMGMCommandType paCommand) override;
 
     protected:
       CIEC_BOOL &QI() {
@@ -68,6 +77,20 @@ namespace forte::io {
       virtual void onDeinitialize() {
       }
 
+      /*! @brief Called after the FB has been stopped by a Stop command
+       *
+       * Implemented by the IO configuration FB framework classes, not by device FBs.
+       */
+      virtual void onExecutionStopped() {
+      }
+
+      /*! @brief Called after the FB has been started by a Start command
+       *
+       * Implemented by the IO configuration FB framework classes, not by device FBs.
+       */
+      virtual void onExecutionStarted() {
+      }
+
       static const CIEC_WSTRING scmOK;
       static const CIEC_WSTRING scmStopped;
 
@@ -75,6 +98,7 @@ namespace forte::io {
       /*! @brief Stops all IO of the FB synchronously
        *
        * Implemented by the IO configuration FB framework classes (controllers and slaves), not by device FBs.
+       * Called on deletion, Kill, and Reset, so it must do nothing when the IO is already stopped.
        */
       virtual void shutdownIO() = 0;
   };

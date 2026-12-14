@@ -80,7 +80,7 @@ namespace forte::io {
 
       if (BusAdapterOut().var_QI == true) {
         // a confirmation arriving after a stop has been requested must not finish the startup
-        if (getState() == EState::Configuring) {
+        if (getState() == ConfigState::Configuring) {
           if (BusAdapterOut().var_QO == true) {
             IOConfigFBController::onStartup(paECET);
           } else {
@@ -101,9 +101,7 @@ namespace forte::io {
     }
     mSlaves.clear();
     mSlaveChainStarted = false;
-    // no longer found by slaves while it is being deleted
-    util::CCriticalRegion criticalRegion(*smInstancesSync);
-    std::erase(*smInstances, this);
+    // the master stays in the master list: after a Kill it can be initialized again, the destructor removes it
   }
 
   void IOConfigFBMultiMaster::attachSlave(IOConfigFBMultiSlave &paSlave) {

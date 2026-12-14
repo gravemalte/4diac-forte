@@ -9,6 +9,7 @@
  *
  * Contributors:
  *   Alois Zoitl - adds initial implementation
+ *   Malte Grave - Inputs keep their value while the FB is stopped
  *************************************************************************/
 
 #pragma once
@@ -70,8 +71,23 @@ namespace forte::io {
         return IOMapper::In;
       }
 
+      /*! @brief Takes the new value of the input handle
+       *
+       * A stopped FB keeps its last value and sends no IND, the value is taken when it is started again.
+       */
       bool onChange() override {
+        if (getState() != E_FBStates::Running) {
+          return false;
+        }
         return read();
+      }
+
+      EMGMResponse changeExecutionState(EMGMCommandType paCommand) override {
+        const EMGMResponse response = CProcessInterfaceFB::changeExecutionState(paCommand);
+        if (response == EMGMResponse::Ready && paCommand == EMGMCommandType::Start) {
+          takeValueChangedWhileStopped();
+        }
+        return response;
       }
 
       void evt_REQ(const CIEC_BOOL &paQI,
@@ -147,6 +163,17 @@ namespace forte::io {
       void setInitialValues() final {
         CProcessInterfaceFB::setInitialValues();
         var_IN = T(0);
+      }
+
+      //! Sends an IND if the value of the input handle has changed while the FB was stopped
+      void takeValueChangedWhileStopped() {
+        if (!isReady()) {
+          return;
+        }
+        const T previous = var_IN;
+        if (onChange() && !var_IN.equals(previous)) {
+          startIndicationEventChain();
+        }
       }
 
       CIEC_BOOL read() {

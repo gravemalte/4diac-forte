@@ -16,6 +16,7 @@
  *                      configuration
  *   Alois Zoitl      - removed old process interface structure, added common
  *                      interface elements
+ *   Malte Grave      - Indication of inputs changed while the FB was stopped
  *******************************************************************************/
 
 #pragma once
@@ -71,6 +72,8 @@ namespace forte::io {
       static const TEventID scmEventINITOID = 0;
       static const TEventID scmEventCNFID = 1;
 
+      //! Starts a new event chain for this FB, which reads the input value and emits its indication event
+      void startIndicationEventChain();
       void executeEvent(TEventID paEIID, CEventChainExecutionThread *const paECET) override;
       void readInputData(TEventID paEIID) override;
       void writeOutputData(TEventID paEIID) override;

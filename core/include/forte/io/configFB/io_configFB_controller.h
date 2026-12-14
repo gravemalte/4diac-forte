@@ -15,8 +15,10 @@
 
 #pragma once
 
+#include <atomic>
 #include <memory>
 
+#include "forte/arch/threadbase.h"
 #include "forte/io/device/io_controller.h"
 #include "forte/io/configFB/io_base.h"
 
@@ -43,6 +45,13 @@ namespace forte::io {
    *
    * Stopping may complete asynchronously (see #onStop and #stopped). On deletion the controller is always stopped
    * synchronously. The time between two restarts grows with the number of errors in a row (1 s, 2 s, ...).
+   *
+   * Stop and Start of the FB: the device controller keeps running while the FB is stopped. When only the FB was
+   * stopped and its resource kept running, events for the FB were dropped. On Start the FB then wakes itself up and
+   * catches up: it reacts on the current state of the device controller and on an expired restart timer. A startup or
+   * stop waiting for the confirmation of attached FBs (see #onStartup and #onStop) cannot continue, as the
+   * confirmation may have been dropped: a pending startup is handled as an error, a pending stop is completed
+   * synchronously. Kill and Reset stop the device controller synchronously (see IOConfigFBBase).
    */
   class IOConfigFBController : public IOConfigFBBase {
     public:
@@ -56,7 +65,7 @@ namespace forte::io {
       }
 
     protected:
-      enum class EState {
+      enum class ConfigState {
         Stopped, //!< no device controller exists
         Starting, //!< the device controller is initializing
         Configuring, //!< the device controller is running, the startup (#onStartup) is in progress
@@ -70,7 +79,7 @@ namespace forte::io {
       static const TEventID scmEventINITOID = 0;
       static const TEventID scmEventINDID = 1;
 
-      EState getState() const {
+      ConfigState getState() const {
         return mState;
       }
 
@@ -162,7 +171,7 @@ namespace forte::io {
       //! Maximum value of the #errorCounter. It sets the amount of retries after an error.
       static int smMaxErrors;
 
-      EState mState;
+      ConfigState mState;
 
       //! Counter for received errors
       int mErrorCounter;
@@ -173,16 +182,27 @@ namespace forte::io {
       //! Instance of the corresponding Device Controller
       std::unique_ptr<IODeviceController> mController;
 
+      //! Set on Stop when the resource kept running, so events for this fb were dropped until the next Start
+      bool mEventsDropped;
+
+      //! Set on Start, the next external event catches up on the events dropped while the fb was stopped
+      std::atomic<bool> mCatchUpPending;
+
       void onError(CEventChainExecutionThread *const paECET, bool paIsFatal = true);
 
       //! Reacts on the current state of the device controller after it has woken up the fb
       void onControllerStateChanged(CEventChainExecutionThread *const paECET);
 
-      /*! @brief Handles external events: wake-ups of the device controller and the expired restart timer
+      /*! @brief Handles external events: wake-ups of the device controller, the expired restart timer, and the
+       * catch-up after a Start (see #mCatchUpPending)
        *
        * @param paECET event chain execution thread for sending any events
        */
       void handleExternalEvent(CEventChainExecutionThread *const paECET);
+
+      void onExecutionStarted() override;
+
+      void onExecutionStopped() override;
 
       //! Registers the restart timer, the delay grows with #mErrorCounter
       void startRestartTimer(CEventChainExecutionThread *const paECET);
@@ -190,14 +210,16 @@ namespace forte::io {
       /*! @brief Starts to stop the device controller via #onStop
        *
        * @param paECET event chain execution thread for sending any events
-       * @param paTarget EState::Restarting to start the device controller again when stopped, EState::Stopping
-       * otherwise
+       * @param paTarget ConfigState::Restarting to start the device controller again when stopped,
+       * ConfigState::Stopping otherwise
        */
-      void requestStop(CEventChainExecutionThread *const paECET, EState paTarget);
+      void requestStop(CEventChainExecutionThread *const paECET, ConfigState paTarget);
 
       void shutdownIO() final;
 
-      /*! @brief Detaches all fbs which depend on this controller before it is stopped on deletion
+      /*! @brief Detaches all fbs which depend on this controller before it is stopped synchronously
+       *
+       * Called on deletion, Kill, and Reset, and when a stop waiting for attached fbs is completed after a Start.
        *
        * Implemented by controllers with attached configuration fbs (e.g., #IOConfigFBMultiMaster).
        */
@@ -206,6 +228,7 @@ namespace forte::io {
 
       static const CIEC_WSTRING scmInitializing;
       static const CIEC_WSTRING scmFailedToInit;
+      static const CIEC_WSTRING scmStartupInterrupted;
   };
 
 } // namespace forte::io

@@ -48,6 +48,8 @@ namespace forte::io::test {
         std::atomic<int> mRunLoopEntries{0};
         //! error the running controller reports next, consumed by runLoop()
         std::atomic<const char *> mRunLoopError{nullptr};
+        //! when true, runLoop() returns right away without an error
+        std::atomic<bool> mRunLoopReturns{false};
         std::atomic<int> mDeInitCalls{0};
         std::atomic<int> mDestroyed{0};
         std::atomic<bool> mFailInit{false};
@@ -62,6 +64,7 @@ namespace forte::io::test {
         void reset() {
           mRunLoopEntries = 0;
           mRunLoopError = nullptr;
+          mRunLoopReturns = false;
           mOnStartupCalls = 0;
           mOnDeinitializeCalls = 0;
           mControllerGoneOnDeinitialize = false;
@@ -106,6 +109,9 @@ namespace forte::io::test {
         void runLoop() override {
           ++gProbe.mRunLoopEntries;
           gProbe.mRunLoopEntered = true;
+          if (gProbe.mRunLoopReturns) {
+            return;
+          }
           while (isAlive()) {
             if (const char *error = gProbe.mRunLoopError.exchange(nullptr); error != nullptr) {
               mError = error;
@@ -190,8 +196,24 @@ namespace forte::io::test {
         }
 
         bool isWaitingToRestart() const {
-          return getState() == EState::WaitingToRestart;
+          return getState() == ConfigState::WaitingToRestart;
         }
+
+        bool isConfiguring() const {
+          return getState() == ConfigState::Configuring;
+        }
+
+        bool isStopped() const {
+          return getState() == ConfigState::Stopped;
+        }
+
+        //! Execution state of the FB (getState() of the mock is the lifecycle state of the IO config FB)
+        E_FBStates getExecutionState() const {
+          return CFunctionBlock::getState();
+        }
+
+        //! When true, onStartup waits like IOConfigFBMultiMaster does for the confirmation of its slaves
+        bool mDeferStartup = false;
 
         //! Simulate an INIT event with QI = TRUE
         void sendInitPlus() {
@@ -267,6 +289,9 @@ namespace forte::io::test {
 
         void onStartup(CEventChainExecutionThread *const paECET) override {
           ++gProbe.mOnStartupCalls;
+          if (mDeferStartup) {
+            return;
+          }
           IOConfigFBController::onStartup(paECET);
         }
 
@@ -750,6 +775,248 @@ namespace forte::io::test {
     BOOST_TEST(forte::deleteFB(fb));
   }
 
+  //! A run loop returning without an error while the controller is still active is reported as failure
+  BOOST_AUTO_TEST_CASE(runLoopEndingUnexpectedlyFails) {
+    gProbe.mRunLoopReturns = true;
+    auto *fb = new CMockIOConfigFB(forte::test::CFBTestDataGlobalFixture::getResource());
+    BOOST_REQUIRE(fb->initialize());
+    BOOST_REQUIRE(fb->startController());
+    BOOST_REQUIRE(waitForDeInitCalls(1));
+
+    fb->deliverPendingNotification();
+
+    BOOST_TEST(fb->isWaitingToRestart());
+    BOOST_TEST(gProbe.mDestroyed == 1);
+    BOOST_TEST(std::string(fb->var_STATUS.getValue()) == "Run loop ended unexpectedly");
+
+    fb->deinitialize();
+    delete fb;
+  }
+
+  BOOST_AUTO_TEST_SUITE_END()
+
+  /* Execution state changes of the FB (Stop, Start, Kill, Reset).
+   *
+   * The test resource keeps running, so events for a stopped FB are dropped. A Start then has to catch up. The mock
+   * has no event chain executor, so the wake-up of the catch-up is delivered by the test (deliverPendingNotification).
+   */
+  BOOST_FIXTURE_TEST_SUITE(IOConfigFBController_ExecutionState, SProbeFixture)
+
+  //! Kill stops the device controller synchronously, as a deletion does
+  BOOST_AUTO_TEST_CASE(killStopsController) {
+    CMockIOConfigFB *fb = createRunningFB();
+    BOOST_REQUIRE(EMGMResponse::Ready == fb->changeExecutionState(EMGMCommandType::Start));
+
+    BOOST_CHECK(EMGMResponse::Ready == fb->changeExecutionState(EMGMCommandType::Kill));
+
+    BOOST_TEST(fb->getDeviceController() == nullptr);
+    BOOST_TEST(fb->isStopped());
+    BOOST_TEST(gProbe.mDeInitCalls == 1);
+    BOOST_TEST(gProbe.mDestroyed == 1);
+    BOOST_TEST(fb->var_QO == false);
+    BOOST_TEST(std::string(fb->var_STATUS.getValue()) == "Stopped");
+
+    delete fb;
+  }
+
+  //! After Kill, Reset, and Start the FB can be initialized again
+  BOOST_AUTO_TEST_CASE(killResetStartAllowsInitAgain) {
+    CMockIOConfigFB *fb = createRunningFB();
+    BOOST_REQUIRE(EMGMResponse::Ready == fb->changeExecutionState(EMGMCommandType::Start));
+    BOOST_REQUIRE(EMGMResponse::Ready == fb->changeExecutionState(EMGMCommandType::Kill));
+    BOOST_REQUIRE(EMGMResponse::Ready == fb->changeExecutionState(EMGMCommandType::Reset));
+    BOOST_REQUIRE(EMGMResponse::Ready == fb->changeExecutionState(EMGMCommandType::Start));
+
+    gProbe.mRunLoopEntered = false;
+    fb->sendInitPlus();
+    BOOST_TEST(gProbe.mCreated == 2);
+    BOOST_REQUIRE(fb->getDeviceController() != nullptr);
+    BOOST_REQUIRE(waitForRunLoop());
+    fb->deliverPendingNotification();
+    BOOST_TEST(fb->var_QO == true);
+    BOOST_TEST(std::string(fb->var_STATUS.getValue()) == "OK");
+
+    fb->deinitialize();
+    delete fb;
+  }
+
+  //! A Kill of a stopped FB is refused by the FB, but its device controller must be stopped anyway
+  BOOST_AUTO_TEST_CASE(killOfStoppedFBStopsController) {
+    CMockIOConfigFB *fb = createRunningFB();
+    BOOST_REQUIRE(EMGMResponse::Ready == fb->changeExecutionState(EMGMCommandType::Start));
+    BOOST_REQUIRE(EMGMResponse::Ready == fb->changeExecutionState(EMGMCommandType::Stop));
+
+    fb->changeExecutionState(EMGMCommandType::Kill);
+
+    BOOST_TEST(fb->getDeviceController() == nullptr);
+    BOOST_TEST(gProbe.mDestroyed == 1);
+    BOOST_TEST(std::string(fb->var_STATUS.getValue()) == "Stopped");
+
+    delete fb;
+  }
+
+  //! Stop keeps the device controller running, a following Reset stops it
+  BOOST_AUTO_TEST_CASE(stopKeepsControllerResetStopsIt) {
+    CMockIOConfigFB *fb = createRunningFB();
+    IODeviceController *controller = fb->getDeviceController();
+    BOOST_REQUIRE(EMGMResponse::Ready == fb->changeExecutionState(EMGMCommandType::Start));
+
+    BOOST_REQUIRE(EMGMResponse::Ready == fb->changeExecutionState(EMGMCommandType::Stop));
+    BOOST_TEST(fb->getDeviceController() == controller);
+    BOOST_TEST(gProbe.mDestroyed == 0);
+
+    BOOST_REQUIRE(EMGMResponse::Ready == fb->changeExecutionState(EMGMCommandType::Reset));
+    BOOST_TEST(fb->getDeviceController() == nullptr);
+    BOOST_TEST(fb->isStopped());
+    BOOST_TEST(gProbe.mDestroyed == 1);
+
+    delete fb;
+  }
+
+  //! Kill while the restart timer runs cancels the restart
+  BOOST_AUTO_TEST_CASE(killWhileWaitingToRestartCancelsRestart) {
+    CMockIOConfigFB *fb = createRunningFB();
+    BOOST_REQUIRE(EMGMResponse::Ready == fb->changeExecutionState(EMGMCommandType::Start));
+    failRunningController(fb, "boom");
+    BOOST_REQUIRE(fb->isWaitingToRestart());
+
+    BOOST_REQUIRE(EMGMResponse::Ready == fb->changeExecutionState(EMGMCommandType::Kill));
+    BOOST_TEST(fb->isStopped());
+
+    // a late timer wake-up must not start a controller
+    fb->deliverPendingNotification();
+    BOOST_TEST(gProbe.mCreated == 1);
+    BOOST_TEST(fb->getDeviceController() == nullptr);
+
+    delete fb;
+  }
+
+  //! A failure of the device controller while the FB was stopped is handled after the Start
+  BOOST_AUTO_TEST_CASE(failureWhileStoppedIsHandledOnStart) {
+    CMockIOConfigFB *fb = createRunningFB();
+    BOOST_REQUIRE(EMGMResponse::Ready == fb->changeExecutionState(EMGMCommandType::Start));
+    BOOST_REQUIRE(EMGMResponse::Ready == fb->changeExecutionState(EMGMCommandType::Stop));
+
+    // the wake-up of the failed controller is dropped while the FB is stopped
+    const int deInitCalls = gProbe.mDeInitCalls;
+    gProbe.mRunLoopError = "boom";
+    BOOST_REQUIRE(waitForDeInitCalls(deInitCalls + 1));
+
+    BOOST_REQUIRE(EMGMResponse::Ready == fb->changeExecutionState(EMGMCommandType::Start));
+    fb->deliverPendingNotification();
+
+    BOOST_TEST(fb->isWaitingToRestart());
+    BOOST_TEST(std::string(fb->var_STATUS.getValue()) == "boom");
+
+    fb->deinitialize();
+    delete fb;
+  }
+
+  //! A startup waiting for its confirmation while the FB was stopped is restarted after the Start
+  BOOST_AUTO_TEST_CASE(pendingStartupIsRestartedOnStart) {
+    auto *fb = new CMockIOConfigFB(forte::test::CFBTestDataGlobalFixture::getResource());
+    fb->mDeferStartup = true;
+    BOOST_REQUIRE(fb->initialize());
+    BOOST_REQUIRE(EMGMResponse::Ready == fb->changeExecutionState(EMGMCommandType::Start));
+    BOOST_REQUIRE(fb->startController());
+    BOOST_REQUIRE(waitForRunLoop());
+    fb->deliverPendingNotification();
+    BOOST_REQUIRE(fb->isConfiguring());
+
+    // the confirmation of the startup is dropped while the FB is stopped
+    BOOST_REQUIRE(EMGMResponse::Ready == fb->changeExecutionState(EMGMCommandType::Stop));
+    BOOST_REQUIRE(EMGMResponse::Ready == fb->changeExecutionState(EMGMCommandType::Start));
+    fb->deliverPendingNotification();
+
+    BOOST_TEST(fb->isWaitingToRestart());
+    BOOST_TEST(gProbe.mDestroyed == 1);
+    BOOST_TEST(std::string(fb->var_STATUS.getValue()) == "Startup interrupted by a stop of the FB.");
+
+    fb->deinitialize();
+    delete fb;
+  }
+
+  //! Without a Stop, a wake-up during a pending startup does not restart the controller
+  BOOST_AUTO_TEST_CASE(pendingStartupWithoutStopIsKept) {
+    auto *fb = new CMockIOConfigFB(forte::test::CFBTestDataGlobalFixture::getResource());
+    fb->mDeferStartup = true;
+    BOOST_REQUIRE(fb->initialize());
+    BOOST_REQUIRE(EMGMResponse::Ready == fb->changeExecutionState(EMGMCommandType::Start));
+    BOOST_REQUIRE(fb->startController());
+    BOOST_REQUIRE(waitForRunLoop());
+    fb->deliverPendingNotification();
+    BOOST_REQUIRE(fb->isConfiguring());
+
+    fb->deliverPendingNotification();
+
+    BOOST_TEST(fb->isConfiguring());
+    BOOST_TEST(gProbe.mDestroyed == 0);
+    BOOST_TEST(gProbe.mOnStartupCalls == 1);
+
+    fb->deinitialize();
+    delete fb;
+  }
+
+  //! A stop waiting for its confirmation while the FB was stopped is completed after the Start
+  BOOST_AUTO_TEST_CASE(pendingStopIsCompletedOnStart) {
+    CMockIOConfigFB *fb = createRunningFB();
+    BOOST_REQUIRE(EMGMResponse::Ready == fb->changeExecutionState(EMGMCommandType::Start));
+    fb->mDeferStop = true;
+    failRunningController(fb, "boom");
+    BOOST_REQUIRE(fb->mStopPending);
+
+    // the confirmation of the stop is dropped while the FB is stopped
+    BOOST_REQUIRE(EMGMResponse::Ready == fb->changeExecutionState(EMGMCommandType::Stop));
+    BOOST_REQUIRE(EMGMResponse::Ready == fb->changeExecutionState(EMGMCommandType::Start));
+    fb->deliverPendingNotification();
+
+    BOOST_TEST(gProbe.mDestroyed == 1);
+    BOOST_TEST(fb->isWaitingToRestart());
+
+    fb->fireRestartTimer();
+    BOOST_TEST(gProbe.mCreated == 2);
+    BOOST_TEST(waitForInitCalls(2));
+
+    fb->mDeferStop = false;
+    fb->deinitialize();
+    delete fb;
+  }
+
+  //! A restart timer which expired while the FB was stopped restarts the controller after the Start
+  BOOST_AUTO_TEST_CASE(restartTimerExpiredWhileStoppedRestartsOnStart) {
+    CMockIOConfigFB *fb = createRunningFB();
+    BOOST_REQUIRE(EMGMResponse::Ready == fb->changeExecutionState(EMGMCommandType::Start));
+    failRunningController(fb, "boom");
+    BOOST_REQUIRE(fb->isWaitingToRestart());
+
+    // the timer event (1 s) is dropped while the FB is stopped
+    BOOST_REQUIRE(EMGMResponse::Ready == fb->changeExecutionState(EMGMCommandType::Stop));
+    arch::CThread::sleepThread(1100);
+    BOOST_REQUIRE(EMGMResponse::Ready == fb->changeExecutionState(EMGMCommandType::Start));
+    fb->deliverPendingNotification();
+
+    BOOST_TEST(gProbe.mCreated == 2);
+    BOOST_TEST(waitForInitCalls(2));
+
+    fb->deinitialize();
+    delete fb;
+  }
+
+  //! Kill and deletion afterwards: the second shutdown has nothing left to do
+  BOOST_AUTO_TEST_CASE(deleteAfterKill) {
+    CMockIOConfigFB *fb = createRunningFB();
+    BOOST_REQUIRE(EMGMResponse::Ready == fb->changeExecutionState(EMGMCommandType::Start));
+    BOOST_REQUIRE(EMGMResponse::Ready == fb->changeExecutionState(EMGMCommandType::Kill));
+
+    fb->deinitialize();
+    BOOST_TEST(gProbe.mDeInitCalls == 1);
+    BOOST_TEST(gProbe.mDestroyed == 1);
+    BOOST_TEST(gProbe.mOnDeinitializeCalls == 1);
+
+    delete fb;
+  }
+
   BOOST_AUTO_TEST_SUITE_END()
 
 } // namespace forte::io::test
+

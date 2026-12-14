@@ -20,11 +20,15 @@
 #include "forte/util/criticalregion.h"
 
 namespace forte::io {
+  namespace {
+    const char *const scmRunLoopEndedUnexpectedly = "Run loop ended unexpectedly";
+  } // namespace
+
   IODeviceController::IODeviceController(CDeviceExecution &paDeviceExecution) :
       CExternalEventHandler(paDeviceExecution),
       mError(nullptr),
       mDelegate(nullptr),
-      mState(EState::Initializing) {
+      mState(ControllerState::Initializing) {
   }
 
   void IODeviceController::run() {
@@ -36,15 +40,19 @@ namespace forte::io {
     mError = init();
 
     if (!hasError()) {
-      publishState(EState::Running);
+      publishState(ControllerState::Running);
 
       runLoop();
 
+      if (!hasError() && isAlive()) {
+        // the run loop must only return when the thread is ended or on an error, otherwise no IO happens anymore
+        mError = scmRunLoopEndedUnexpectedly;
+      }
       if (hasError()) {
-        publishState(EState::Failed);
+        publishState(ControllerState::Failed);
       }
     } else {
-      publishState(EState::Failed);
+      publishState(ControllerState::Failed);
     }
 
     dropHandles();
@@ -89,7 +97,7 @@ namespace forte::io {
     return mError != nullptr;
   }
 
-  void IODeviceController::publishState(const EState paState) {
+  void IODeviceController::publishState(const ControllerState paState) {
     mState = paState;
     if (IOConfigFBController *delegate = mDelegate; delegate != nullptr) {
       startNewEventChain(delegate);
