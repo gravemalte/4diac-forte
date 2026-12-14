@@ -130,6 +130,9 @@ namespace forte::eclipse4diac::io::ethercat {
           return false;
         }
 
+        void onIndication() override {
+        }
+
         CIEC_ANY::EDataTypeID getIOObserverDataType() const override {
           return CIEC_ANY::e_WORD;
         }

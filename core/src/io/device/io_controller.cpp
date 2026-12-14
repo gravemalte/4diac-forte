@@ -12,10 +12,11 @@
  *   Jose Cabral      - Cleaning of namespaces
  *   Malte Grave, Alois Zoitl - reworked to allow multiple reading observers per
  *                      handle
+ *   Malte Grave      - one restartable controller per configuration fb
  *******************************************************************************/
 
 #include "forte/io/device/io_controller.h"
-#include "forte/io/processinterfacefb.h"
+#include "forte/io/mapper/io_observer.h"
 #include "forte/io/configFB/io_configFB_controller.h"
 #include "forte/util/criticalregion.h"
 
@@ -24,11 +25,27 @@ namespace forte::io {
     const char *const scmRunLoopEndedUnexpectedly = "Run loop ended unexpectedly";
   } // namespace
 
-  IODeviceController::IODeviceController(CDeviceExecution &paDeviceExecution) :
-      CExternalEventHandler(paDeviceExecution),
+  IODeviceController::IODeviceController() :
       mError(nullptr),
       mDelegate(nullptr),
-      mState(ControllerState::Initializing) {
+      mState(ControllerState::Initializing),
+      mInitCalled(false) {
+  }
+
+  void IODeviceController::startThread() {
+    mError = nullptr;
+    mState = ControllerState::Initializing;
+    start();
+  }
+
+  void IODeviceController::endThread() {
+    // end() waits for the run, so nothing of the run uses the resources anymore
+    end();
+    if (mInitCalled) {
+      mInitCalled = false;
+      dropHandles();
+      deInit();
+    }
   }
 
   void IODeviceController::run() {
@@ -37,6 +54,7 @@ namespace forte::io {
       return;
     }
 
+    mInitCalled = true;
     mError = init();
 
     if (!hasError()) {
@@ -54,16 +72,7 @@ namespace forte::io {
     } else {
       publishState(ControllerState::Failed);
     }
-
-    dropHandles();
-    deInit();
-
-    // Do not return before the configuration fb ends the thread: a thread which returned on its own clears its
-    // handle in CThreadBase::runThread before it signals the join, so a concurrent end() could skip the join and the
-    // controller would be deleted while the thread still uses it.
-    while (isAlive()) {
-      sleepThread(10);
-    }
+    // the resources of the run are released by endThread(), after the attached fbs have been stopped
   }
 
   void IODeviceController::addHandle(HandleDescriptor &paHandleDescriptor) {
@@ -86,7 +95,7 @@ namespace forte::io {
   }
 
   void IODeviceController::fireIndicationEvent(IOObserver &paObserver) {
-    startNewEventChain(static_cast<CProcessInterfaceFB *>(&paObserver));
+    paObserver.onIndication();
   }
 
   void IODeviceController::handleChangeEvent(IOHandle *) {
@@ -100,7 +109,7 @@ namespace forte::io {
   void IODeviceController::publishState(const ControllerState paState) {
     mState = paState;
     if (IOConfigFBController *delegate = mDelegate; delegate != nullptr) {
-      startNewEventChain(delegate);
+      delegate->startExternalEventChain();
     }
   }
 

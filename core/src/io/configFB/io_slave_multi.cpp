@@ -147,7 +147,7 @@ namespace forte::io {
     if (master == nullptr) {
       return scmMasterNotFound;
     }
-    if (master->getDeviceController() == nullptr) {
+    if (!master->isDeviceControllerStarted()) {
       return scmMasterNotRunning;
     }
     attachToMaster(*master);
@@ -221,7 +221,7 @@ namespace forte::io {
     if (mMaster == nullptr) {
       return;
     }
-    if (mMaster->getDeviceController() != nullptr) {
+    if (mMaster->isDeviceControllerStarted()) {
       deInit();
     }
     mMaster->detachSlave(*this);

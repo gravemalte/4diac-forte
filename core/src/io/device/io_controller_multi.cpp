@@ -9,15 +9,12 @@
  * Contributors:
  *   Johannes Messmer - initial API and implementation and/or initial documentation
  *   Jose Cabral - Cleaning of namespaces
+ *   Malte Grave - one device controller per configuration fb
  *******************************************************************************/
 
 #include "forte/io/device/io_controller_multi.h"
 
 namespace forte::io {
-  IODeviceMultiController::IODeviceMultiController(CDeviceExecution &paDeviceExecution) :
-      IODeviceController(paDeviceExecution) {
-  }
-
   void IODeviceMultiController::addHandle(IODeviceController::HandleDescriptor &paHandleDescriptor) {
     HandleDescriptor &desc = static_cast<HandleDescriptor &>(paHandleDescriptor);
     std::unique_ptr<IOHandle> handle = std::unique_ptr<IOHandle>(createIOHandle(desc));

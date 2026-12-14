@@ -9,14 +9,13 @@
  * Contributors:
  *   Johannes Messmer - initial API and implementation and/or initial documentation
  *   Jose Cabral - Cleaning of namespaces
+ *   Malte Grave - one device controller per configuration fb
  *******************************************************************************/
 
 #include "forte/io/device/io_controller_poll.h"
 
 namespace forte::io {
-  IODevicePollController::IODevicePollController(CDeviceExecution &paDeviceExecution, float paPollInterval) :
-      IODeviceController(paDeviceExecution),
-      mPollInterval(paPollInterval) {
+  IODevicePollController::IODevicePollController(float paPollInterval) : mPollInterval(paPollInterval) {
   }
 
   void IODevicePollController::handleChangeEvent(IOHandle *) {

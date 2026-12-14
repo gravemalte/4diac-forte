@@ -27,11 +27,14 @@ namespace forte::io {
 
   IOConfigFBController::IOConfigFBController(CFBContainer &paContainer,
                                              const SFBInterfaceSpec &paInterfaceSpec,
-                                             const StringId paInstanceNameId) :
+                                             const StringId paInstanceNameId,
+                                             IODeviceController &paController) :
       IOConfigFBBase(paContainer, paInterfaceSpec, paInstanceNameId),
       mState(ConfigState::Stopped),
       mErrorCounter(0),
       mRestartDueTime(0),
+      mController(paController),
+      mControllerStarted(false),
       mEventsDropped(false),
       mCatchUpPending(false) {
   }
@@ -83,7 +86,7 @@ namespace forte::io {
       }
       return;
     }
-    if (mController != nullptr) {
+    if (mControllerStarted) {
       onControllerStateChanged(paECET);
     }
     if (catchUp && stateBefore == ConfigState::Configuring && mState == ConfigState::Configuring) {
@@ -113,11 +116,11 @@ namespace forte::io {
       return;
     }
     mCatchUpPending = true;
-    getDevice()->getDeviceExecution().startNewEventChain(this);
+    startExternalEventChain();
   }
 
   void IOConfigFBController::onControllerStateChanged(CEventChainExecutionThread *const paECET) {
-    switch (mController->getState()) {
+    switch (mController.getState()) {
       case IODeviceController::ControllerState::Initializing: break;
       case IODeviceController::ControllerState::Running:
         if (mState == ConfigState::Starting) {
@@ -128,9 +131,9 @@ namespace forte::io {
       case IODeviceController::ControllerState::Failed:
         if (mState == ConfigState::Starting || mState == ConfigState::Configuring || mState == ConfigState::Running) {
           const bool startupFailed = (mState != ConfigState::Running);
-          // copy the reason before the device controller is deleted
+          // copy the reason before the device controller is started again
           const CIEC_WSTRING reason =
-              (mController->mError == nullptr) ? scmFailedToInit : CIEC_WSTRING(mController->mError);
+              (mController.mError == nullptr) ? scmFailedToInit : CIEC_WSTRING(mController.mError);
           onError(paECET);
           STATUS() = reason;
           if (startupFailed) {
@@ -180,13 +183,7 @@ namespace forte::io {
       return false;
     }
 
-    mController.reset(createDeviceController(getDevice()->getDeviceExecution()));
-    if (mController == nullptr) {
-      DEVLOG_ERROR("[IOConfigFBController] Failed to create controller.\n");
-      return false;
-    }
-
-    mController->mDelegate = this;
+    mController.mDelegate = this;
 
     mState = ConfigState::Starting;
     STATUS() = scmInitializing;
@@ -194,7 +191,8 @@ namespace forte::io {
     setConfig();
 
     setEventChainExecutor(paECET);
-    mController->start();
+    mController.startThread();
+    mControllerStarted = true;
 
     return true;
   }
@@ -203,7 +201,7 @@ namespace forte::io {
     if (paHandleDescriptor.mId.empty()) {
       return;
     }
-    mController->addHandle(paHandleDescriptor);
+    mController.addHandle(paHandleDescriptor);
   }
 
   void IOConfigFBController::onStartup(CEventChainExecutionThread *const paECET) {
@@ -236,13 +234,13 @@ namespace forte::io {
   }
 
   void IOConfigFBController::stopped(CEventChainExecutionThread *const paECET) {
-    if (mController == nullptr) {
+    if (!mControllerStarted) {
       return;
     }
-    mController->mDelegate = nullptr;
-    // always end the thread, also if it has just been started and is not running yet
-    mController->end();
-    mController.reset();
+
+    mController.mDelegate = nullptr;
+    mController.endThread();
+    mControllerStarted = false;
 
     STATUS() = scmStopped;
 
@@ -267,9 +265,9 @@ namespace forte::io {
 
   void IOConfigFBController::shutdownIO() {
     if (mState == ConfigState::WaitingToRestart) {
-      // no timer entry may outlive the fb, only the restart timer registers one
       getTimer().unregisterTimedFB(this);
     }
+
     mState = ConfigState::Stopping;
     detachDependents();
     stopped(nullptr);

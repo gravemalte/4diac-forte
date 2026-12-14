@@ -12,11 +12,11 @@
  *   Jose Cabral      - cleaning of namespaces
  *   Malte Grave, Alois Zoitl - reworked to allow multiple reading observers per
  *                      handle
+ *   Malte Grave      - one restartable controller per configuration fb
  *******************************************************************************/
 
 #pragma once
 
-#include "forte/extevhan.h"
 #include "forte/arch/forte_sync.h"
 #include "forte/arch/forte_thread.h"
 #include "forte/io/mapper/io_handle.h"
@@ -34,12 +34,22 @@ namespace forte::io {
    * All hardware specific IO implementations should inherit from this class.
    *
    * Features:
+   * - standalone: it knows neither the device nor its execution, it wakes up its FBs through the FBs themselves
    * - runs Device Controller in separate thread
    * - thread safe communication with the corresponding controller configuration fb (see #getState)
    * - base structure for safe startups and resets (see #init, #runLoop, and #deInit)
    * - automatic error handling and restart (see #IOConfigFBController)
+   *
+   * Every controller configuration fb owns exactly one device controller for its whole lifetime, usually as a member
+   * of the derived fb. The configuration fb starts and ends the controller thread, also several times: after an INIT-
+   * and the next INIT+, or after an error. Every start begins with #init and every end finishes with #deInit, so
+   * #init must set up all state of a run again and must not rely on the state of a fresh object.
+   *
+   * The controller thread only runs #init and #runLoop. When it fails, it ends without releasing anything: the
+   * configuration fb first stops its attached fbs, which may still use the resources of the controller, then ends the
+   * thread and only then calls #deInit, in its own thread (see #endThread).
    */
-  class IODeviceController : public CExternalEventHandler, protected arch::CThread {
+  class IODeviceController : protected arch::CThread {
       friend class IOConfigFBController;
 
     public:
@@ -73,7 +83,7 @@ namespace forte::io {
        *
        * The controller thread sets the state and wakes up the configuration fb, which then reads the current state.
        * Wake-ups are not queued: when several changes happen before the fb looks, it sees the latest state.
-       * Failed is final.
+       * Failed is kept until the configuration fb starts the controller again.
        */
       enum class ControllerState {
         Initializing, //!< the thread has been started, #init has not finished yet
@@ -92,14 +102,14 @@ namespace forte::io {
        */
       virtual void setConfig(Config *paConfig) = 0;
 
-      /*! @brief Lets a process interface fb bound to an input handle emit its indication event
+      /*! @brief Lets an observer of an input handle emit its indication event
        *
        * Called when the value of an input handle has changed (see #checkForInputChanges and IOHandle::onChange) or
-       * when an fb is bound to an input which is already set. Starts a new event chain for the fb, so the fb reads the
-       * new value and emits its IND event in its own event chain execution thread. Safe to call from the controller
+       * when an observer is bound to an input which is already set. Calls IOObserver::onIndication; for a process
+       * interface fb this starts a new event chain that emits its IND event. Safe to call from the controller
        * thread.
        *
-       * @param paObserver Observer of the input handle, must be a CProcessInterfaceFB
+       * @param paObserver Observer of the input handle
        */
       void fireIndicationEvent(IOObserver &paObserver);
 
@@ -116,7 +126,7 @@ namespace forte::io {
       virtual void handleChangeEvent(IOHandle *paHandle);
 
     protected:
-      explicit IODeviceController(CDeviceExecution &paDeviceExecution);
+      IODeviceController();
 
       /*! @brief Initializes the controller.
        *
@@ -127,6 +137,8 @@ namespace forte::io {
        *
        * All resources needed while the device runs are acquired here and released in #deInit. Hold them in RAII
        * members where possible. #deInit is called once after every call of this method, also if it failed.
+       *
+       * Called on the controller thread.
        *
        * @return nullptr if the initialization was successful. Otherwise return an error description.
        */
@@ -150,8 +162,10 @@ namespace forte::io {
        *
        * Stops all initialized hardware libraries.
        * Frees the allocated resources of the controller.
-       * Called once after every call of #init on the controller thread, also if #init failed. It must therefore handle
-       * partially acquired resources.
+       * Called once after every call of #init, also if #init failed. It must therefore handle partially acquired
+       * resources. It is called after the controller thread has ended, in the thread of the configuration fb which
+       * stops the controller, never while #runLoop runs. Attached fbs have already been stopped, so nothing uses the
+       * resources anymore.
        */
       virtual void deInit() = 0;
 
@@ -219,14 +233,14 @@ namespace forte::io {
       /*! @brief All input handles of the main controller
        * The list should only contain input handles of the main controller.
        * The list is managed by the #addHandle and #dropHandles method.
-       * #dropHandles is called automatically during deinitialization.
+       * #dropHandles is called automatically before #deInit.
        */
       THandleList mInputHandles;
 
       /*! @brief All output handles of the main controller
        * The list should only contain output handles of the main controller.
        * The list is managed by the #addHandle and #dropHandles method.
-       * #dropHandles is called automatically during deinitialization.
+       * #dropHandles is called automatically before #deInit.
        */
       THandleList mOutputHandles;
 
@@ -235,27 +249,38 @@ namespace forte::io {
 
       std::atomic<ControllerState> mState;
 
+      /*! @brief Set by the controller thread before it calls #init
+       *
+       * Read by #endThread after the thread has been joined, so #deInit is only called for a run which called #init.
+       */
+      bool mInitCalled;
+
       //! Sets the state and wakes up the configuration fb
       void publishState(ControllerState paState);
 
       /*! @brief Drops all handle instances which were previously added by the #addHandle method
        *
-       * The method is automatically called during the deinitialization of the corresponding configuration function
-       * block.
+       * Called by #endThread before #deInit.
        */
       void dropHandles();
 
       void run() override;
 
-      void addHandle(THandleList &paList, std::string const &paId, std::unique_ptr<IOHandle> paHandle);
+      /*! @brief Resets the state of the previous run and starts the controller thread
+       *
+       * The thread of a previous run must have been ended with end(), which waits for the end of the run. An end()
+       * right after the start is safe: the thread then returns before #init is called.
+       */
+      void startThread();
 
-      // Functions needed for the external event handler interface
-      void enableHandler() override {
-        // do nothing
-      }
-      void disableHandler() override {
-        // do nothing
-      }
+      /*! @brief Ends the controller thread and releases the resources of its run
+       *
+       * Waits for the end of the run, then drops the handles and calls #deInit if the run has called #init. Called by
+       * the configuration fb after its attached fbs have been stopped.
+       */
+      void endThread();
+
+      void addHandle(THandleList &paList, std::string const &paId, std::unique_ptr<IOHandle> paHandle);
   };
 
 } // namespace forte::io

@@ -39,10 +39,6 @@ namespace forte::io::test {
     //! Controller which is never started, it only owns the handle and forwards the indication events
     class CIdleDeviceController : public IODeviceController {
       public:
-        CIdleDeviceController() :
-            IODeviceController(forte::test::CFBTestDataGlobalFixture::getDevice().getDeviceExecution()) {
-        }
-
         void setConfig(Config *) override {
         }
 

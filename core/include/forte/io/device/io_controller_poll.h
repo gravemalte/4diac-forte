@@ -10,6 +10,7 @@
  * Contributors:
  *   Johannes Messmer - initial API and implementation and/or initial documentation
  *   Jose Cabral - Cleaning of namespaces
+ *   Malte Grave - one device controller per configuration fb
  *******************************************************************************/
 
 #pragma once
@@ -32,11 +33,10 @@ namespace forte::io {
     protected:
       /*! @brief Constructor
        *
-       * @param paDeviceExecution Device execution where the controller runs
        * @param paPollInterval Default poll routines per seconds (Hz). Must be greater than 0. Call #setPollInterval
        * in the #setConfig method.
        */
-      IODevicePollController(CDeviceExecution &paDeviceExecution, float paPollInterval);
+      explicit IODevicePollController(float paPollInterval);
 
       /*! @brief Poll routine which updates the IO state of the device
        *

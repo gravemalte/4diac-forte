@@ -41,6 +41,7 @@ namespace forte::io {
       ~CProcessInterfaceFB() override;
 
       bool onChange() override;
+      void onIndication() override;
 
       EMGMResponse changeExecutionState(EMGMCommandType paCommand) override;
 
@@ -60,6 +61,12 @@ namespace forte::io {
         *paSTATUS = var_STATUS;
       }
 
+      /*! @brief Starts a new event chain for this FB, which reads the new input value and emits its indication event
+       *
+       * Used by device controllers on input changes, safe to call from any thread while the FB exists.
+       */
+      void startIndicationEventChain();
+
       CIEC_BOOL var_QI;
       CIEC_STRING var_PARAMS;
 
@@ -72,8 +79,6 @@ namespace forte::io {
       static const TEventID scmEventINITOID = 0;
       static const TEventID scmEventCNFID = 1;
 
-      //! Starts a new event chain for this FB, which reads the input value and emits its indication event
-      void startIndicationEventChain();
       void executeEvent(TEventID paEIID, CEventChainExecutionThread *const paECET) override;
       void readInputData(TEventID paEIID) override;
       void writeOutputData(TEventID paEIID) override;

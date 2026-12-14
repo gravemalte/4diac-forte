@@ -29,7 +29,8 @@ namespace forte::io {
    * Resource rules for derived FBs:
    * - Hardware and other resources needed while the device runs belong into the device controller
    *   (#IODeviceController): acquire them in its init() and release them in its deInit(). deInit() is always called
-   *   once after init(), also if init() failed, on the controller thread.
+   *   once after init(), also if init() failed, after the controller thread has ended and the attached FBs have been
+   *   stopped.
    * - Resources that live as long as the FB belong into the FB: acquire them in the constructor or in initialize() and
    *   release them in #onDeinitialize.
    * - Never release resources in onStop() (only the INIT- protocol for attached FBs) or in the destructor.
@@ -56,6 +57,12 @@ namespace forte::io {
       void deinitialize() final;
 
       EMGMResponse changeExecutionState(EMGMCommandType paCommand) override;
+
+      /*! @brief Starts a new event chain for this FB with its external event (cgExternalEventID)
+       *
+       * Used by device controllers to wake up their FBs, safe to call from any thread while the FB exists.
+       */
+      void startExternalEventChain();
 
     protected:
       CIEC_BOOL &QI() {

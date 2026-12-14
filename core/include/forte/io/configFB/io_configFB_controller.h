@@ -16,7 +16,6 @@
 #pragma once
 
 #include <atomic>
-#include <memory>
 
 #include "forte/arch/threadbase.h"
 #include "forte/io/device/io_controller.h"
@@ -34,6 +33,10 @@ namespace forte::io {
    * QI, QO, and STATUS)
    * - thread safe communication with the corresponding device controller (see #IODeviceController::getState)
    * - automatic error handling and restart of the Device Controller (see #IODeviceController)
+   *
+   * The fb holds one device controller for its whole lifetime. The derived fb owns it (usually as a member) and
+   * passes it to the constructor. The fb starts the controller thread on INIT+ and on a restart, and ends it when
+   * stopped, so the same controller runs several times (see IODeviceController).
    *
    * Lifecycle of the device controller:
    *
@@ -55,23 +58,32 @@ namespace forte::io {
    */
   class IOConfigFBController : public IOConfigFBBase {
     public:
+      /*! @param paController Device controller of this fb. It is usually a member of the derived fb, which is
+       * constructed after this base class: the constructor must therefore only store the reference.
+       */
       IOConfigFBController(CFBContainer &paContainer,
                            const SFBInterfaceSpec &paInterfaceSpec,
-                           const StringId paInstanceNameId);
+                           const StringId paInstanceNameId,
+                           IODeviceController &paController);
       ~IOConfigFBController() override;
 
-      IODeviceController *getDeviceController() {
-        return mController.get();
+      IODeviceController &getDeviceController() {
+        return mController;
+      }
+
+      //! True from the start of the controller thread until it has been ended, attached fbs may use it in this time
+      bool isDeviceControllerStarted() const {
+        return mControllerStarted;
       }
 
     protected:
       enum class ConfigState {
-        Stopped, //!< no device controller exists
+        Stopped, //!< the device controller thread is not running
         Starting, //!< the device controller is initializing
         Configuring, //!< the device controller is running, the startup (#onStartup) is in progress
         Running, //!< the startup has finished, we are actively running
         Restarting, //!< stopping after an error, the device controller is started again when stopped
-        WaitingToRestart, //!< stopped after an error, the restart timer is running and no device controller exists
+        WaitingToRestart, //!< stopped after an error, the restart timer is running, the controller thread is ended
         Stopping //!< stopping, the device controller is not started again
       };
 
@@ -84,16 +96,6 @@ namespace forte::io {
       }
 
       void executeEvent(TEventID paEIID, CEventChainExecutionThread *const paECET) override;
-
-      /*! @brief Creates an instance of the corresponding Device Controller
-       *
-       * The method should create an instance of the hardware specific Device Controller.
-       * This instance should be set as delegate in the constructor call.
-       *
-       * @param paDeviceExecution Device execution needed for the external handler
-       * @return Instance of the corresponding Device Controller
-       */
-      virtual IODeviceController *createDeviceController(CDeviceExecution &paDeviceExecution) = 0;
 
       /*! @brief Sets the configuration of the Device Controller
        *
@@ -109,7 +111,7 @@ namespace forte::io {
        */
       void restartTimerExpired(CEventChainExecutionThread *const paECET);
 
-      /*! @brief Creates and starts the device controller
+      /*! @brief Configures and starts the device controller
        *
        * It is called by the INIT+ event and when the restart timer after an error has expired.
        *
@@ -160,7 +162,7 @@ namespace forte::io {
 
       /*! @brief Confirmation method of the #onStop method
        *
-       * Ends and deletes the device controller. If the stop was caused by an error with retries left, the device
+       * Ends the device controller thread. If the stop was caused by an error with retries left, the device
        * controller is started again.
        *
        * @param paECET event chain execution thread for sending any events
@@ -179,8 +181,11 @@ namespace forte::io {
       //! Timer tick at which the restart timer expires
       uint_fast64_t mRestartDueTime;
 
-      //! Instance of the corresponding Device Controller
-      std::unique_ptr<IODeviceController> mController;
+      //! Device controller of this fb, owned by the derived fb
+      IODeviceController &mController;
+
+      //! True while the controller thread is started, see #isDeviceControllerStarted
+      bool mControllerStarted;
 
       //! Set on Stop when the resource kept running, so events for this fb were dropped until the next Start
       bool mEventsDropped;

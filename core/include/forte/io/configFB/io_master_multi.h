@@ -20,6 +20,7 @@
 #include "forte/arch/forte_sync.h"
 #include "forte/io/configFB/io_configFB_controller.h"
 #include "forte/io/configFB/io_adapter_multi.h"
+#include "forte/io/device/io_controller_multi.h"
 
 namespace forte::io {
 
@@ -35,9 +36,11 @@ namespace forte::io {
       friend class IOConfigFBMultiSlave;
 
     public:
+      //! @param paController Device controller of this fb, see IOConfigFBController
       IOConfigFBMultiMaster(CFBContainer &paContainer,
                             const SFBInterfaceSpec &paInterfaceSpec,
-                            const StringId paInstanceNameId);
+                            const StringId paInstanceNameId,
+                            IODeviceMultiController &paController);
 
       ~IOConfigFBMultiMaster() override;
 

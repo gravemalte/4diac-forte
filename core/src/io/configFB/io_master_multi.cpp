@@ -30,8 +30,9 @@ namespace forte::io {
 
   IOConfigFBMultiMaster::IOConfigFBMultiMaster(CFBContainer &paContainer,
                                                const SFBInterfaceSpec &paInterfaceSpec,
-                                               const StringId paInstanceNameId) :
-      IOConfigFBController(paContainer, paInterfaceSpec, paInstanceNameId),
+                                               const StringId paInstanceNameId,
+                                               IODeviceMultiController &paController) :
+      IOConfigFBController(paContainer, paInterfaceSpec, paInstanceNameId, paController),
       mSlaveChainStarted(false) {
     util::CCriticalRegion criticalRegion(*smInstancesSync);
     mId = smInstancesIncrement++;

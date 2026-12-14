@@ -10,6 +10,7 @@
  * Contributors:
  *   Johannes Messmer - initial API and implementation and/or initial documentation
  *   Jose Cabral - Cleaning of namespaces
+ *   Malte Grave - one device controller per configuration fb
  *******************************************************************************/
 
 #pragma once
@@ -62,7 +63,7 @@ namespace forte::io {
       virtual void dropSlaveHandles(size_t paIndex) = 0;
 
     protected:
-      explicit IODeviceMultiController(CDeviceExecution &paDeviceExecution);
+      IODeviceMultiController() = default;
 
       void addHandle(IODeviceController::HandleDescriptor &paHandleDescriptor) override;
 

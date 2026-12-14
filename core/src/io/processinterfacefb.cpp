@@ -155,6 +155,10 @@ namespace forte::io {
     getDevice()->getDeviceExecution().startNewEventChain(this);
   }
 
+  void CProcessInterfaceFB::onIndication() {
+    startIndicationEventChain();
+  }
+
   bool CProcessInterfaceFB::onChange() {
     // per default we do not need to do anything
     return true;

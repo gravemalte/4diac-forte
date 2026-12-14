@@ -12,6 +12,7 @@
  *
  * Contributors:
  *   Moritz Pflaum - initial API and implementation and/or initial documentation
+ *   Malte Grave - adapted to the device controller owned by the fb
  *******************************************************************************/
 
 #include <boost/test/unit_test.hpp>
@@ -28,10 +29,47 @@ namespace forte::test {
   namespace {
     const SFBInterfaceSpec cTestInterfaceSpec = {};
 
+    //! Controller which is never started
+    class CIdleMultiController : public io::IODeviceMultiController {
+      public:
+        void setConfig(Config *) override {
+        }
+
+        void addSlaveHandle(size_t, std::unique_ptr<io::IOHandle>) override {
+        }
+
+        void dropSlaveHandles(size_t) override {
+        }
+
+      protected:
+        const char *init() override {
+          return nullptr;
+        }
+
+        void runLoop() override {
+        }
+
+        void deInit() override {
+        }
+
+        io::IOHandle *createIOHandle(IODeviceController::HandleDescriptor &) override {
+          return nullptr;
+        }
+
+      private:
+        bool isSlaveAvailable(size_t) override {
+          return false;
+        }
+
+        bool checkSlaveType(size_t, int) override {
+          return false;
+        }
+    };
+
     class CTestMultiMaster : public io::IOConfigFBMultiMaster {
       public:
         explicit CTestMultiMaster(CFBContainer &paContainer) :
-            IOConfigFBMultiMaster(paContainer, cTestInterfaceSpec, {}) {
+            IOConfigFBMultiMaster(paContainer, cTestInterfaceSpec, {}, mDeviceController) {
         }
 
         StringId getFBTypeId() const override {
@@ -68,12 +106,11 @@ namespace forte::test {
         }
 
       protected:
-        io::IODeviceController *createDeviceController(CDeviceExecution &) override {
-          return nullptr;
-        }
-
         void setConfig() override {
         }
+
+      private:
+        CIdleMultiController mDeviceController;
     };
 
     // the id is private; the masters get consecutive ids starting at 0

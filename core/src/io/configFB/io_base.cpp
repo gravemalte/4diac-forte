@@ -13,6 +13,7 @@
  *******************************************************************************/
 
 #include "forte/io/configFB/io_base.h"
+#include "forte/device.h"
 
 namespace forte::io {
   const CIEC_WSTRING IOConfigFBBase::scmOK("OK");
@@ -30,6 +31,10 @@ namespace forte::io {
     shutdownIO();
     onDeinitialize();
     CEventSourceFB::deinitialize();
+  }
+
+  void IOConfigFBBase::startExternalEventChain() {
+    getDevice()->getDeviceExecution().startNewEventChain(this);
   }
 
   EMGMResponse IOConfigFBBase::changeExecutionState(const EMGMCommandType paCommand) {

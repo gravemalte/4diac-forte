@@ -30,6 +30,13 @@ namespace forte::io {
 
       virtual bool onChange() = 0;
 
+      /*! @brief Called by the device controller when the observer should emit its indication
+       *
+       * Follows an #onChange that returned true, or a new binding to an input that is already set. May be called from
+       * the controller thread.
+       */
+      virtual void onIndication() = 0;
+
       virtual CIEC_ANY::EDataTypeID getIOObserverDataType() const = 0;
       virtual IOMapper::Direction getDirection() const = 0;
 

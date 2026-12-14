@@ -65,7 +65,8 @@ namespace forte::io {
       void executeEvent(TEventID paEIID, CEventChainExecutionThread *const paECET) override;
 
       IODeviceMultiController &getController() {
-        return (*static_cast<IODeviceMultiController *>(mMaster->getDeviceController()));
+        // the master is constructed with an IODeviceMultiController
+        return static_cast<IODeviceMultiController &>(mMaster->getDeviceController());
       }
 
       virtual const char *init() {
