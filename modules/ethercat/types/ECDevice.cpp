@@ -257,10 +257,10 @@ namespace forte::eclipse4diac::io::ethercat {
 
   void FORTE_ECDevice::onDeviceStatus(ECBusDeviceHandler::DeviceStatus paStatus, ECBusDeviceHandler::DeviceStatus) {
     switch (paStatus) {
-      case ECBusDeviceHandler::OK: STATUS() = scmOK; break;
-      case ECBusDeviceHandler::Error: STATUS() = u"Error"_WSTRING; break;
-      case ECBusDeviceHandler::NotInitialized: STATUS() = u"NotInitialized"_WSTRING; break;
-      default: STATUS() = u"Unknown"_WSTRING; break;
+      case ECBusDeviceHandler::OK: setStatus(scmOK); break;
+      case ECBusDeviceHandler::Error: setStatus("Error"); break;
+      case ECBusDeviceHandler::NotInitialized: setStatus("NotInitialized"); break;
+      default: setStatus("Unknown"); break;
     }
     sendOutputEvent(scmEventINDID, getEventChainExecutor());
   }
@@ -268,7 +268,7 @@ namespace forte::eclipse4diac::io::ethercat {
   void FORTE_ECDevice::onDeviceDestroy() {
     deInit();
     QO() = false_BOOL;
-    STATUS() = u"Device destroyed"_WSTRING;
+    setStatus("Device destroyed");
   }
 
 } // namespace forte::eclipse4diac::io::ethercat

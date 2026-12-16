@@ -69,7 +69,7 @@ namespace forte::eclipse4diac::io::ethercat {
     var_ControllerId = 0_UINT;
     var_UpdateInterval = 1000000_TIME;
     var_QO = 0_BOOL;
-    var_STATUS = u""_WSTRING;
+    var_STATUS = ""_STRING;
   }
 
   void FORTE_ECController::readInputData(const TEventID paEIED) {

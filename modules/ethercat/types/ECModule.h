@@ -18,6 +18,7 @@
 #include "../device/bus_device_handler.h"
 #include "forte/adapter.h"
 #include "forte/datatypes/forte_bool.h"
+#include "forte/datatypes/forte_string.h"
 #include "forte/datatypes/forte_wstring.h"
 #include "forte/io/configFB/io_slave_multi.h"
 #include "forte/io/device/io_controller.h"
@@ -92,7 +93,7 @@ namespace forte::eclipse4diac::io::ethercat {
       CIEC_BOOL var_QI;
       CIEC_ECModuleConfig var_Config;
       CIEC_BOOL var_QO;
-      CIEC_WSTRING var_STATUS;
+      CIEC_STRING var_STATUS;
 
       CEventConnection conn_MAPO;
       CEventConnection conn_IND;
@@ -101,7 +102,7 @@ namespace forte::eclipse4diac::io::ethercat {
       CDataConnection *conn_Config;
 
       COutDataConnection<CIEC_BOOL> conn_QO;
-      COutDataConnection<CIEC_WSTRING> conn_STATUS;
+      COutDataConnection<CIEC_STRING> conn_STATUS;
    
       forte::CSocketPin<FORTE_ECBusAdapter_Socket> var_ModuleAdapterIn;
       forte::CPlugPin<FORTE_ECBusAdapter_Plug> var_ModuleAdapterOut;
