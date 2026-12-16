@@ -15,6 +15,7 @@
 #include <boost/test/unit_test.hpp>
 
 #include <atomic>
+#include <cstdint>
 #include <string>
 
 #include "forte/funcbloc.h"
@@ -209,6 +210,14 @@ namespace forte::io::test {
           return getState() == ConfigState::Stopped;
         }
 
+        bool isRunning() const {
+          return getState() == ConfigState::Running;
+        }
+
+        //! Minimum run time in milliseconds after which a failure starts a new series of errors
+        static constexpr unsigned int cStableRunTimeMs =
+            static_cast<unsigned int>(scmStableRunTime * 1000 / cgForteTicksPerSecond);
+
         //! Execution state of the FB (getState() of the mock is the lifecycle state of the IO config FB)
         E_FBStates getExecutionState() const {
           return CFunctionBlock::getState();
@@ -365,6 +374,20 @@ namespace forte::io::test {
       paFB->deliverPendingNotification();
     }
 
+    /*! Lets the current device controller reach its run loop and finishes its startup
+     *
+     * Used after a restart, whose startup notification the device execution drops.
+     */
+    void completeStartup(CMockIOConfigFB *paFB) {
+      for (int i = 0; i < 2000 && gProbe.mRunLoopEntries < gProbe.mInitCalls; ++i) {
+        arch::CThread::sleepThread(1);
+      }
+      BOOST_REQUIRE(gProbe.mRunLoopEntries == gProbe.mInitCalls);
+      paFB->deliverPendingNotification();
+      BOOST_REQUIRE(paFB->isRunning());
+      BOOST_REQUIRE(paFB->var_QO == true);
+    }
+
     struct SProbeFixture {
         SProbeFixture() {
           gProbe.reset();
@@ -498,7 +521,7 @@ namespace forte::io::test {
     delete fb;
   }
 
-  //! After smMaxErrors (5) consecutive errors the FB must give up and not restart again
+  //! After scmMaxErrors (5) consecutive errors the FB must give up and not restart again
   BOOST_AUTO_TEST_CASE(errorRestartStopsAfterMaxErrors) {
     CMockIOConfigFB *fb = createRunningFB();
 
@@ -585,6 +608,82 @@ namespace forte::io::test {
     BOOST_TEST(gProbe.mDeInitCalls == 5);
     BOOST_TEST(fb->var_QO == false);
 
+    delete fb;
+  }
+
+  //! Failures right after a successful startup count as failed starts: the FB gives up after scmMaxErrors (5)
+  //! (regression: the startup reset the error counter, so a bus failing after its startup restarted forever)
+  BOOST_AUTO_TEST_CASE(failuresRightAfterStartupGiveUp) {
+    CMockIOConfigFB *fb = createRunningFB();
+
+    for (int i = 1; i <= 4; ++i) {
+      failRunningController(fb, "boom");
+      BOOST_REQUIRE(fb->isWaitingToRestart());
+      fb->fireRestartTimer();
+      BOOST_REQUIRE(waitForInitCalls(i + 1));
+      completeStartup(fb);
+    }
+    failRunningController(fb, "final");
+
+    BOOST_TEST(fb->isStopped());
+    BOOST_TEST(!fb->isDeviceControllerStarted());
+    BOOST_TEST(gProbe.mInitCalls == 5);
+    BOOST_TEST(gProbe.mDeInitCalls == 5);
+    BOOST_TEST(fb->var_QO == false);
+    BOOST_TEST(std::string(fb->var_STATUS.getValue()) == "final");
+
+    delete fb;
+  }
+
+  //! A failure after the controller has run for scmStableRunTime starts a new series of errors
+  //! (waits scmStableRunTime, 10 s, in real time)
+  BOOST_AUTO_TEST_CASE(failureAfterStableRunResetsErrors) {
+    CMockIOConfigFB *fb = createRunningFB();
+
+    // four failures right after the startup, the next one would be the last allowed error
+    for (int i = 1; i <= 4; ++i) {
+      failRunningController(fb, "boom");
+      BOOST_REQUIRE(fb->isWaitingToRestart());
+      fb->fireRestartTimer();
+      BOOST_REQUIRE(waitForInitCalls(i + 1));
+      completeStartup(fb);
+    }
+
+    // the controller runs long enough, its failure starts a new series of errors
+    arch::CThread::sleepThread(CMockIOConfigFB::cStableRunTimeMs + 500);
+    failRunningController(fb, "boom");
+    BOOST_TEST(fb->isWaitingToRestart());
+
+    fb->deinitialize();
+    delete fb;
+  }
+
+  //! INIT- and INIT+ of the application reset the error counter
+  BOOST_AUTO_TEST_CASE(applicationInitResetsErrors) {
+    gProbe.mFailingInits = 4;
+    auto *fb = new CMockIOConfigFB(forte::test::CFBTestDataGlobalFixture::getResource());
+    BOOST_REQUIRE(fb->initialize());
+    fb->sendInitPlus();
+    for (int i = 1; i <= 4; ++i) {
+      BOOST_REQUIRE(waitForControllerFailed(fb));
+      fb->deliverPendingNotification();
+      BOOST_REQUIRE(fb->isWaitingToRestart());
+      if (i < 4) {
+        fb->fireRestartTimer();
+      }
+    }
+
+    fb->sendInitMinus();
+    BOOST_REQUIRE(fb->isStopped());
+
+    // without the reset the next failure would be the fifth error in a row and the FB would give up
+    gProbe.mFailingInits = 1;
+    fb->sendInitPlus();
+    BOOST_REQUIRE(waitForControllerFailed(fb));
+    fb->deliverPendingNotification();
+    BOOST_TEST(fb->isWaitingToRestart());
+
+    fb->deinitialize();
     delete fb;
   }
 

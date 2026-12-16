@@ -16,6 +16,7 @@
 #pragma once
 
 #include <atomic>
+#include <cstdint>
 
 #include "forte/arch/threadbase.h"
 #include "forte/io/device/io_controller.h"
@@ -48,6 +49,9 @@ namespace forte::io {
    *
    * Stopping may complete asynchronously (see #onStop and #stopped). On deletion the controller is always stopped
    * synchronously. The time between two restarts grows with the number of errors in a row (1 s, 2 s, ...).
+   * After #scmMaxErrors errors in a row the fb gives up and ends in Stopped. A failure of a running controller only
+   * starts a new series of errors if the controller has run for at least #scmStableRunTime since its startup; a failure
+   * right after the startup counts as another failed start. INIT+ and INIT- of the application reset the error counter.
    *
    * Stop and Start of the FB: the device controller keeps running while the FB is stopped. When only the FB was
    * stopped and its resource kept running, events for the FB were dropped. On Start the FB then wakes itself up and
@@ -169,10 +173,18 @@ namespace forte::io {
        */
       void stopped(CEventChainExecutionThread *const paECET);
 
-    private:
-      //! Maximum value of the #errorCounter. It sets the amount of retries after an error.
-      static int smMaxErrors;
+      /*! @brief Minimum run time in ticks after the startup for a failure to start a new series of errors
+       *
+       * A controller failing earlier has not really started (e.g., a bus which fails while it activates its slaves), so
+       * the failure counts as another failed start.
+       */
+      static constexpr uint_fast64_t scmStableRunTime = 10 * static_cast<uint_fast64_t>(cgForteTicksPerSecond);
 
+    private:
+      //! Maximum value of #mErrorCounter. It sets the amount of retries after an error.
+      static constexpr int scmMaxErrors = 5;
+
+      //! Current state of the config FB, see #ConfigState
       ConfigState mState;
 
       //! Counter for received errors
@@ -180,6 +192,9 @@ namespace forte::io {
 
       //! Timer tick at which the restart timer expires
       uint_fast64_t mRestartDueTime;
+
+      //! Timer tick at which the fb has reached Running, see #scmStableRunTime
+      uint_fast64_t mRunningSince;
 
       //! Device controller of this fb, owned by the derived fb
       IODeviceController &mController;

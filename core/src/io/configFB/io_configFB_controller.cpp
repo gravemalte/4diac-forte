@@ -12,6 +12,8 @@
  *   Malte Grave - Fixed the destructor cleanup phase, explicit lifecycle state machine
  *******************************************************************************/
 
+#include <cstdint>
+
 #include "forte/resource.h"
 #include "forte/device.h"
 #include "forte/timerha.h"
@@ -19,8 +21,6 @@
 #include "forte/io/configFB/io_configFB_controller.h"
 
 namespace forte::io {
-  int IOConfigFBController::smMaxErrors = 5;
-
   const CIEC_WSTRING IOConfigFBController::scmInitializing("Waiting for initialization..");
   const CIEC_WSTRING IOConfigFBController::scmFailedToInit("Failed to initialize controller.");
   const CIEC_WSTRING IOConfigFBController::scmStartupInterrupted("Startup interrupted by a stop of the FB.");
@@ -33,6 +33,7 @@ namespace forte::io {
       mState(ConfigState::Stopped),
       mErrorCounter(0),
       mRestartDueTime(0),
+      mRunningSince(0),
       mController(paController),
       mControllerStarted(false),
       mEventsDropped(false),
@@ -46,11 +47,16 @@ namespace forte::io {
       handleExternalEvent(paECET);
     } else if (scmEventINITID == paEIID) {
       if (QI()) {
+        if (mState == ConfigState::Stopped) {
+          // a start of the application begins a new series of errors
+          mErrorCounter = 0;
+        }
         if (!init(paECET)) {
           QO() = false_BOOL;
           sendOutputEvent(scmEventINITOID, paECET);
         }
       } else {
+        mErrorCounter = 0;
         switch (mState) {
           case ConfigState::Starting:
           case ConfigState::Configuring:
@@ -131,6 +137,11 @@ namespace forte::io {
       case IODeviceController::ControllerState::Failed:
         if (mState == ConfigState::Starting || mState == ConfigState::Configuring || mState == ConfigState::Running) {
           const bool startupFailed = (mState != ConfigState::Running);
+          const uint_fast64_t elapsedTimeTicks = getTimer().getForteTime() - mRunningSince;
+
+          if (!startupFailed && elapsedTimeTicks >= scmStableRunTime) {
+            mErrorCounter = 0;
+          }
           // copy the reason before the device controller is started again
           const CIEC_WSTRING reason =
               (mController.mError == nullptr) ? scmFailedToInit : CIEC_WSTRING(mController.mError);
@@ -160,7 +171,7 @@ namespace forte::io {
   void IOConfigFBController::onError(CEventChainExecutionThread *const paECET, bool paIsFatal) {
     mErrorCounter++;
 
-    if (mErrorCounter < smMaxErrors) {
+    if (mErrorCounter < scmMaxErrors) {
       requestStop(paECET, ConfigState::Restarting);
       return;
     }
@@ -174,6 +185,7 @@ namespace forte::io {
       // the device controller keeps running, reset the error counter for the next errors
       mErrorCounter = 0;
       mState = ConfigState::Running;
+      mRunningSince = getTimer().getForteTime();
     }
   }
 
@@ -216,8 +228,8 @@ namespace forte::io {
       return;
     }
 
-    mErrorCounter = 0;
     mState = ConfigState::Running;
+    mRunningSince = getTimer().getForteTime();
 
     QO() = true_BOOL;
     STATUS() = scmOK;
