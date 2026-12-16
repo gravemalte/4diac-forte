@@ -173,7 +173,7 @@ namespace forte::eclipse4diac::io::gpiochip {
     GPIOChipController::HandleDescriptor desc = GPIOChipController::HandleDescriptor(
         var_VALUE.getStorage(), TForteUInt16(var_ReadWriteMode) ? forte::io::IOMapper::Out : forte::io::IOMapper::In);
     initHandle(desc);
-    started(paECET);
+    IOConfigFBController::onStartup(paECET);
   }
 
 } // namespace forte::eclipse4diac::io::gpiochip

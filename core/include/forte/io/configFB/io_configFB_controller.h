@@ -42,14 +42,14 @@ namespace forte::io {
    *
    * Lifecycle of the device controller:
    *
-   *   Stopped --INIT+--> Starting --controller running--> Configuring --#started--> Running
+   *   Stopped --INIT+--> Starting --controller running--> Configuring --startup confirmed--> Running
    *   Starting/Configuring/Running --error (retries left)--> Restarting --stopped--> WaitingToRestart --timer-->
    * Starting Starting/Configuring/Running --INIT- or error (no retries left)--> Stopping --stopped--> Stopped
    *   Restarting --INIT---> Stopping
    *   WaitingToRestart --INIT---> Stopped
    *
-   * Stopping may complete asynchronously (see #onStop and #stopped). On deletion the controller is always stopped
-   * synchronously. The time between two restarts grows with the number of errors in a row (1 s, 2 s, ...).
+   * Startup and stop may complete asynchronously, see #onStartup and #onStop. On deletion the controller is always
+   * stopped synchronously. The time between two restarts grows with the number of errors in a row (1 s, 2 s, ...).
    * After #scmMaxErrors errors in a row the fb gives up and ends in Stopped. A failure of a running controller only
    * starts a new series of errors if the controller has run for at least #scmStableRunTime since its startup; a failure
    * right after the startup counts as another failed start. INIT+ and INIT- of the application reset the error counter.
@@ -148,38 +148,33 @@ namespace forte::io {
        * The method is called after the device controller has been initialized successfully.
        * It is, for example, used for the initialization of attached configuration fbs.
        *
-       * @attention The #started method should be called after the asynchronous initialization operations
+       * This implementation confirms the startup right away. An override confirms it when its operations are done:
+       * by calling IOConfigFBController::onStartup on success, or #startupFailed otherwise.
        *
        * @param paECET event chain execution thread for sending any events
        */
       virtual void onStartup(CEventChainExecutionThread *const paECET);
 
-      /*! @brief Confirmation method of the #onStartup method
+      /*! @brief Confirms a failed startup instead of IOConfigFBController::onStartup
+       *
+       * The fb sets QO to FALSE and STATUS to the error, the device controller keeps running.
        *
        * @param paECET event chain execution thread for sending any events
-       * @param paError Forward error message in case the startup was not successful. Leads to a re-initialization.
+       * @param paError reason of the failure
        */
-      void started(CEventChainExecutionThread *const paECET, std::string_view paError = {});
+      void startupFailed(CEventChainExecutionThread *const paECET, std::string_view paError);
 
       /*! @brief Used for asynchronous stop operations (INIT- protocol for attached configuration fbs)
        *
        * The method is called when the device controller shall be stopped after an INIT- event or an error.
        * It is not called on deletion of the fb. Do not release any resources here.
        *
-       * @attention The #stopped method must be called after the stop operations.
+       * This implementation ends the device controller right away. An override confirms the stop by calling
+       * IOConfigFBController::onStop when its operations are done.
        *
        * @param paECET event chain execution thread for sending any events
        */
       virtual void onStop(CEventChainExecutionThread *const paECET);
-
-      /*! @brief Confirmation method of the #onStop method
-       *
-       * Ends the device controller thread. If the stop was caused by an error with retries left, the device
-       * controller is started again.
-       *
-       * @param paECET event chain execution thread for sending any events
-       */
-      void stopped(CEventChainExecutionThread *const paECET);
 
       /*! @brief Minimum run time in ticks after the startup for a failure to start a new series of errors
        *
@@ -218,6 +213,22 @@ namespace forte::io {
 
       //! Set on Start, the next external event catches up on the events dropped while the fb was stopped
       std::atomic<bool> mCatchUpPending;
+
+      /*! @brief Finishes the startup, confirmed by #onStartup or #startupFailed
+       *
+       * @param paECET event chain execution thread for sending any events
+       * @param paError reason if the startup failed, empty on success
+       */
+      void started(CEventChainExecutionThread *const paECET, std::string_view paError = {});
+
+      /*! @brief Finishes the stop, confirmed by #onStop
+       *
+       * Ends the device controller thread and releases the resources of its run. Afterwards a pending INIT+ is carried
+       * out, or, if the stop was caused by an error with retries left, the restart timer is started.
+       *
+       * @param paECET event chain execution thread for sending any events
+       */
+      void stopped(CEventChainExecutionThread *const paECET);
 
       void onError(CEventChainExecutionThread *const paECET, bool paIsFatal = true);
 

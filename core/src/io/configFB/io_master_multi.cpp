@@ -82,7 +82,7 @@ namespace forte::io {
           if (BusAdapterOut().var_QO == true) {
             IOConfigFBController::onStartup(paECET);
           } else {
-            started(paECET, scmFailedToInitSlaves);
+            startupFailed(paECET, scmFailedToInitSlaves);
           }
         }
       } else {

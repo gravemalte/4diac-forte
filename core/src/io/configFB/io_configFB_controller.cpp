@@ -248,6 +248,10 @@ namespace forte::io {
     started(paECET);
   }
 
+  void IOConfigFBController::startupFailed(CEventChainExecutionThread *const paECET, const std::string_view paError) {
+    started(paECET, paError.empty() ? scmFailedToInit : paError);
+  }
+
   void IOConfigFBController::started(CEventChainExecutionThread *const paECET, const std::string_view paError) {
     if (!paError.empty()) {
       setStatus(paError);
