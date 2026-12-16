@@ -24,13 +24,6 @@
 
 namespace forte::eclipse4diac::io::gpiochip {
 
-  const char *const GPIOChipController::scmFailedToAccessChip = "Failed to open GPIO chip device";
-  const char *const GPIOChipController::scmFailedToAcquireLine = "Failed to acquire GPIO line";
-  const char *const GPIOChipController::scmFailedToWatchLine = "Failed to monitor GPIO line for events";
-  const char *const GPIOChipController::scmFailedToWriteLine = "Failed to write GPIO line";
-  const char *const GPIOChipController::scmFailedToReadLine = "Failed to read GPIO line";
-  const char *const GPIOChipController::scmOK = "OK";
-
   static inline void print_line_info(int fd, int line) {
     struct gpiochip_info info{};
     if (ioctl(fd, GPIO_GET_CHIPINFO_IOCTL, &info) == -1) {
@@ -59,7 +52,7 @@ namespace forte::eclipse4diac::io::gpiochip {
     if (fd < 0) {
       DEVLOG_ERROR("[GPIOChipController::init] Could not access GPIO chip %i: %s\n", mConfig.mChipNumber,
                    strerror(errno));
-      return scmFailedToAccessChip;
+      return scmFailedToAccessChip.data();
     }
 
     print_line_info(fd, mConfig.mLineNumber);
@@ -83,7 +76,7 @@ namespace forte::eclipse4diac::io::gpiochip {
         DEVLOG_ERROR(
             "[GPIOChipController::init] Could not acquire input events from GPIO chip %i line %i flags 0x%x: %s\n",
             mConfig.mChipNumber, mConfig.mLineNumber, erq.handleflags, strerror(errno));
-        return scmFailedToAcquireLine;
+        return scmFailedToAcquireLine.data();
       }
       mFd = erq.fd;
 
@@ -96,7 +89,7 @@ namespace forte::eclipse4diac::io::gpiochip {
         close(fd);
         DEVLOG_ERROR("[GPIOChipController::init] Could not acquire GPIO chip %i line %i flags 0x%x: %s\n",
                      mConfig.mChipNumber, mConfig.mLineNumber, hrq.flags, strerror(errno));
-        return scmFailedToAcquireLine;
+        return scmFailedToAcquireLine.data();
       }
       mFd = hrq.fd;
     }

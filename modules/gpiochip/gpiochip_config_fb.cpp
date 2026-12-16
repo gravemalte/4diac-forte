@@ -50,7 +50,7 @@ namespace forte::eclipse4diac::io::gpiochip {
       var_BiasMode(0_UINT),
       var_ActiveLow(0_BOOL),
       var_QO(0_BOOL),
-      var_STATUS(u""_WSTRING),
+      var_STATUS(""_STRING),
       conn_INITO(*this, 0),
       conn_IND(*this, 1),
       conn_QI(nullptr),
@@ -74,7 +74,7 @@ namespace forte::eclipse4diac::io::gpiochip {
     var_BiasMode = 0_UINT;
     var_ActiveLow = 0_BOOL;
     var_QO = 0_BOOL;
-    var_STATUS = u""_WSTRING;
+    var_STATUS = ""_STRING;
   }
 
   void FORTE_GPIOChip::readInputData(const TEventID paEIID) {

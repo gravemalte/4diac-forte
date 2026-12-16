@@ -14,6 +14,8 @@
 
 #pragma once
 
+#include <string_view>
+
 #include "forte/io/device/io_controller.h"
 
 namespace forte::eclipse4diac::io::gpiochip {
@@ -53,12 +55,11 @@ namespace forte::eclipse4diac::io::gpiochip {
       uint8_t mValue = 0;
       Config mConfig;
 
-      static const char *const scmFailedToAccessChip;
-      static const char *const scmFailedToAcquireLine;
-      static const char *const scmFailedToWatchLine;
-      static const char *const scmFailedToWriteLine;
-      static const char *const scmFailedToReadLine;
-      static const char *const scmOK;
+      static constexpr std::string_view scmFailedToAccessChip{"Failed to open GPIO chip device"};
+      static constexpr std::string_view scmFailedToAcquireLine{"Failed to acquire GPIO line"};
+      static constexpr std::string_view scmFailedToWatchLine{"Failed to monitor GPIO line for events"};
+      static constexpr std::string_view scmFailedToWriteLine{"Failed to write GPIO line"};
+      static constexpr std::string_view scmFailedToReadLine{"Failed to read GPIO line"};
   };
 
 } // namespace forte::eclipse4diac::io::gpiochip

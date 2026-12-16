@@ -17,7 +17,6 @@
 #include "forte/datatypes/forte_bool.h"
 #include "forte/datatypes/forte_string.h"
 #include "forte/datatypes/forte_uint.h"
-#include "forte/datatypes/forte_wstring.h"
 #include "forte/io/configFB/io_configFB_controller.h"
 #include "gpiochip_controller.h"
 
@@ -50,7 +49,7 @@ namespace forte::eclipse4diac::io::gpiochip {
       CIEC_BOOL var_ActiveLow;
 
       CIEC_BOOL var_QO;
-      CIEC_WSTRING var_STATUS;
+      CIEC_STRING var_STATUS;
 
       CEventConnection conn_INITO;
       CEventConnection conn_IND;
@@ -64,7 +63,7 @@ namespace forte::eclipse4diac::io::gpiochip {
       CDataConnection *conn_ActiveLow;
 
       COutDataConnection<CIEC_BOOL> conn_QO;
-      COutDataConnection<CIEC_WSTRING> conn_STATUS;
+      COutDataConnection<CIEC_STRING> conn_STATUS;
 
       CIEC_ANY *getDI(size_t) override;
       CIEC_ANY *getDO(size_t) override;
