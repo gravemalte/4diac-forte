@@ -53,6 +53,13 @@ namespace forte::io {
    * starts a new series of errors if the controller has run for at least #scmStableRunTime since its startup; a failure
    * right after the startup counts as another failed start. INIT+ and INIT- of the application reset the error counter.
    *
+   * INIT+ in the other states:
+   * - Starting, Configuring: ignored, the INITO of the running startup answers it
+   * - Running: answered right away with the current QO and STATUS, the device controller keeps running
+   * - Stopping, Restarting: carried out when the stop is done, the INITO of that startup answers it. A following INIT-
+   *   cancels it.
+   * - WaitingToRestart: the restart timer is cancelled and the device controller is started right away
+   *
    * Stop and Start of the FB: the device controller keeps running while the FB is stopped. When only the FB was
    * stopped and its resource kept running, events for the FB were dropped. On Start the FB then wakes itself up and
    * catches up: it reacts on the current state of the device controller and on an expired restart timer. A startup or
@@ -196,6 +203,9 @@ namespace forte::io {
       //! Timer tick at which the fb has reached Running, see #scmStableRunTime
       uint_fast64_t mRunningSince;
 
+      //! An INIT+ arrived while stopping, it is carried out when the stop is done
+      bool mInitPending;
+
       //! Device controller of this fb, owned by the derived fb
       IODeviceController &mController;
 
@@ -209,6 +219,12 @@ namespace forte::io {
       std::atomic<bool> mCatchUpPending;
 
       void onError(CEventChainExecutionThread *const paECET, bool paIsFatal = true);
+
+      //! Handles an INIT+ of the application in every state, see the class description
+      void onInitPlus(CEventChainExecutionThread *const paECET);
+
+      //! Handles an INIT- of the application in every state
+      void onInitMinus(CEventChainExecutionThread *const paECET);
 
       //! Reacts on the current state of the device controller after it has woken up the fb
       void onControllerStateChanged(CEventChainExecutionThread *const paECET);

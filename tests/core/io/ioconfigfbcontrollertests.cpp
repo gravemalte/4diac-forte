@@ -687,25 +687,42 @@ namespace forte::io::test {
     delete fb;
   }
 
-  //! INIT+ while a restart is pending is rejected, the pending restart still happens
-  BOOST_AUTO_TEST_CASE(initPlusWhileRestartingIsRejected) {
+  //! INIT+ while the stop after an error is pending starts the controller once stopped, without the restart timer
+  BOOST_AUTO_TEST_CASE(initPlusWhileRestartingStartsWhenStopped) {
     CMockIOConfigFB *fb = createRunningFB();
     fb->mDeferStop = true;
 
     failRunningController(fb, "boom");
     fb->sendInitPlus();
-    BOOST_TEST(fb->var_QO == false);
     BOOST_TEST(gProbe.mInitCalls == 1);
+    BOOST_TEST(fb->isDeviceControllerStarted());
 
     fb->completeDeferredStop();
-    fb->sendInitPlus();
-    BOOST_TEST(gProbe.mInitCalls == 1);
-    BOOST_TEST(fb->isWaitingToRestart());
-
-    fb->fireRestartTimer();
+    BOOST_TEST(!fb->isWaitingToRestart());
+    BOOST_TEST(fb->isDeviceControllerStarted());
     BOOST_TEST(waitForInitCalls(2));
 
     fb->mDeferStop = false;
+    fb->deinitialize();
+    delete fb;
+  }
+
+  //! INIT+ while the restart timer runs starts the controller right away; the late timer event is ignored
+  BOOST_AUTO_TEST_CASE(initPlusWhileWaitingToRestartStartsNow) {
+    CMockIOConfigFB *fb = createRunningFB();
+
+    failRunningController(fb, "boom");
+    BOOST_REQUIRE(fb->isWaitingToRestart());
+
+    fb->sendInitPlus();
+    BOOST_TEST(!fb->isWaitingToRestart());
+    BOOST_TEST(fb->isDeviceControllerStarted());
+    BOOST_TEST(waitForInitCalls(2));
+
+    fb->fireRestartTimer();
+    completeStartup(fb);
+    BOOST_TEST(gProbe.mInitCalls == 2);
+
     fb->deinitialize();
     delete fb;
   }
@@ -1154,6 +1171,109 @@ namespace forte::io::test {
     BOOST_TEST(gProbe.mOnDeinitializeCalls == 1);
 
     delete fb;
+  }
+
+  BOOST_AUTO_TEST_SUITE_END()
+
+  /* INIT+ of the application while the FB is not Stopped.
+   *
+   * The mock has no event chain executor, so sent INITO events are not observable; the tests check QO, STATUS, and the
+   * runs of the device controller instead.
+   */
+  BOOST_FIXTURE_TEST_SUITE(IOConfigFBController_InitPlus, SProbeFixture)
+
+  //! INIT+ while a stop of an INIT- is pending is carried out when the stop is done
+  //! (regression: it was refused and the FB ended in Stopped)
+  BOOST_AUTO_TEST_CASE(initPlusDuringStopIsCarriedOutWhenStopped) {
+    CMockIOConfigFB *fb = createRunningFB();
+    fb->mDeferStop = true;
+
+    fb->sendInitMinus();
+    BOOST_REQUIRE(fb->mStopPending);
+    fb->sendInitPlus();
+    BOOST_TEST(gProbe.mInitCalls == 1);
+    BOOST_TEST(gProbe.mDeInitCalls == 0);
+
+    fb->completeDeferredStop();
+    BOOST_TEST(gProbe.mDeInitCalls == 1);
+    BOOST_TEST(fb->isDeviceControllerStarted());
+    BOOST_TEST(waitForInitCalls(2));
+    completeStartup(fb);
+    BOOST_TEST(std::string(fb->var_STATUS.getValue()) == "OK");
+
+    fb->mDeferStop = false;
+    fb->deinitialize();
+    delete fb;
+  }
+
+  //! An INIT- after the pending INIT+ cancels it
+  BOOST_AUTO_TEST_CASE(initMinusCancelsPendingInitPlus) {
+    CMockIOConfigFB *fb = createRunningFB();
+    fb->mDeferStop = true;
+
+    fb->sendInitMinus();
+    fb->sendInitPlus();
+    fb->sendInitMinus();
+    fb->completeDeferredStop();
+
+    BOOST_TEST(fb->isStopped());
+    BOOST_TEST(!fb->isDeviceControllerStarted());
+    BOOST_TEST(gProbe.mInitCalls == 1);
+    BOOST_TEST(gProbe.mDeInitCalls == 1);
+    BOOST_TEST(fb->var_QO == false);
+
+    delete fb;
+  }
+
+  //! INIT+ to a running FB (e.g., E_RESTART.WARM after a Stop and Start of the resource) confirms the running IO
+  //! (regression: it was answered with QO = FALSE while the IO kept running)
+  BOOST_AUTO_TEST_CASE(initPlusWhileRunningConfirms) {
+    CMockIOConfigFB *fb = createRunningFB();
+
+    fb->sendInitPlus();
+
+    BOOST_TEST(fb->isRunning());
+    BOOST_TEST(fb->var_QO == true);
+    BOOST_TEST(std::string(fb->var_STATUS.getValue()) == "OK");
+    BOOST_TEST(gProbe.mInitCalls == 1);
+    BOOST_TEST(gProbe.mDeInitCalls == 0);
+
+    fb->deinitialize();
+    delete fb;
+  }
+
+  //! INIT+ during the startup leaves the startup alone, its INITO answers the INIT+
+  BOOST_AUTO_TEST_CASE(initPlusDuringStartupIsIgnored) {
+    auto *fb = new CMockIOConfigFB(forte::test::CFBTestDataGlobalFixture::getResource());
+    fb->mDeferStartup = true;
+    BOOST_REQUIRE(fb->initialize());
+    BOOST_REQUIRE(fb->startController());
+    BOOST_REQUIRE(waitForRunLoop());
+    fb->deliverPendingNotification();
+    BOOST_REQUIRE(fb->isConfiguring());
+
+    fb->sendInitPlus();
+
+    BOOST_TEST(fb->isConfiguring());
+    BOOST_TEST(gProbe.mInitCalls == 1);
+    BOOST_TEST(gProbe.mOnStartupCalls == 1);
+    BOOST_TEST(std::string(fb->var_STATUS.getValue()) == "Waiting for initialization..");
+
+    fb->deinitialize();
+    delete fb;
+  }
+
+  //! Deleting the FB while an INIT+ is pending stops the controller and does not start it again
+  BOOST_AUTO_TEST_CASE(deleteWithPendingInitPlus) {
+    CMockIOConfigFB *fb = createRunningFB();
+    fb->mDeferStop = true;
+
+    fb->sendInitMinus();
+    fb->sendInitPlus();
+    BOOST_TEST(forte::deleteFB(fb));
+
+    BOOST_TEST(gProbe.mInitCalls == 1);
+    BOOST_TEST(gProbe.mDeInitCalls == 1);
   }
 
   BOOST_AUTO_TEST_SUITE_END()

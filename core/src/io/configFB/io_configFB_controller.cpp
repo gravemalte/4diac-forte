@@ -34,6 +34,7 @@ namespace forte::io {
       mErrorCounter(0),
       mRestartDueTime(0),
       mRunningSince(0),
+      mInitPending(false),
       mController(paController),
       mControllerStarted(false),
       mEventsDropped(false),
@@ -47,34 +48,63 @@ namespace forte::io {
       handleExternalEvent(paECET);
     } else if (scmEventINITID == paEIID) {
       if (QI()) {
-        if (mState == ConfigState::Stopped) {
-          // a start of the application begins a new series of errors
-          mErrorCounter = 0;
-        }
+        onInitPlus(paECET);
+      } else {
+        onInitMinus(paECET);
+      }
+    }
+  }
+
+  void IOConfigFBController::onInitPlus(CEventChainExecutionThread *const paECET) {
+    switch (mState) {
+      case ConfigState::Stopped:
+        mErrorCounter = 0;
         if (!init(paECET)) {
           QO() = false_BOOL;
           sendOutputEvent(scmEventINITOID, paECET);
         }
-      } else {
+        break;
+      case ConfigState::WaitingToRestart:
+        getTimer().unregisterTimedFB(this);
+        mState = ConfigState::Stopped;
         mErrorCounter = 0;
-        switch (mState) {
-          case ConfigState::Starting:
-          case ConfigState::Configuring:
-          case ConfigState::Running: requestStop(paECET, ConfigState::Stopping); break;
-          // the stop is already in progress, only a pending restart is cancelled
-          case ConfigState::Restarting: mState = ConfigState::Stopping; break;
-          case ConfigState::WaitingToRestart:
-            getTimer().unregisterTimedFB(this);
-            mState = ConfigState::Stopped;
-            STATUS() = scmStopped;
-            break;
-          case ConfigState::Stopping:
-          case ConfigState::Stopped: break;
-        }
-        QO() = false_BOOL;
+        init(paECET);
+        break;
+      case ConfigState::Stopping:
+      case ConfigState::Restarting:
+        // the startup's INITO answers this INIT+
+        mInitPending = true;
+        break;
+      case ConfigState::Starting:
+      case ConfigState::Configuring:
+        // the INITO of the running startup answers this INIT+
+        break;
+      case ConfigState::Running:
+        // already initialized, confirm with the current state
         sendOutputEvent(scmEventINITOID, paECET);
-      }
+        break;
     }
+  }
+
+  void IOConfigFBController::onInitMinus(CEventChainExecutionThread *const paECET) {
+    mInitPending = false;
+    mErrorCounter = 0;
+    switch (mState) {
+      case ConfigState::Starting:
+      case ConfigState::Configuring:
+      case ConfigState::Running: requestStop(paECET, ConfigState::Stopping); break;
+      // the stop is already in progress, only a pending restart is cancelled
+      case ConfigState::Restarting: mState = ConfigState::Stopping; break;
+      case ConfigState::WaitingToRestart:
+        getTimer().unregisterTimedFB(this);
+        mState = ConfigState::Stopped;
+        STATUS() = scmStopped;
+        break;
+      case ConfigState::Stopping:
+      case ConfigState::Stopped: break;
+    }
+    QO() = false_BOOL;
+    sendOutputEvent(scmEventINITOID, paECET);
   }
 
   void IOConfigFBController::handleExternalEvent(CEventChainExecutionThread *const paECET) {
@@ -256,7 +286,13 @@ namespace forte::io {
 
     STATUS() = scmStopped;
 
-    if (mState == ConfigState::Restarting) {
+    if (mInitPending) {
+      // an INIT+ arrived while stopping, it replaces a pending restart
+      mInitPending = false;
+      mState = ConfigState::Stopped;
+      mErrorCounter = 0;
+      init(paECET);
+    } else if (mState == ConfigState::Restarting) {
       startRestartTimer(paECET);
     } else {
       mState = ConfigState::Stopped;
@@ -281,6 +317,7 @@ namespace forte::io {
     }
 
     mState = ConfigState::Stopping;
+    mInitPending = false;
     detachDependents();
     stopped(nullptr);
     mState = ConfigState::Stopped;
