@@ -15,6 +15,7 @@
 
 #pragma once
 
+#include <string_view>
 #include <vector>
 
 #include "forte/arch/forte_sync.h"
@@ -83,7 +84,8 @@ namespace forte::io {
 
       TForteUInt16 mId;
 
-      static const char *const scmFailedToInitSlaves;
+      static constexpr std::string_view scmFailedToInitSlaves{
+          "Failed to initialize slaves. Check if the configuration matches the hardware setup."};
   };
 
 } // namespace forte::io

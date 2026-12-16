@@ -17,6 +17,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <string_view>
 
 #include "forte/arch/threadbase.h"
 #include "forte/io/device/io_controller.h"
@@ -158,7 +159,7 @@ namespace forte::io {
        * @param paECET event chain execution thread for sending any events
        * @param paError Forward error message in case the startup was not successful. Leads to a re-initialization.
        */
-      void started(CEventChainExecutionThread *const paECET, const char *paError = nullptr);
+      void started(CEventChainExecutionThread *const paECET, std::string_view paError = {});
 
       /*! @brief Used for asynchronous stop operations (INIT- protocol for attached configuration fbs)
        *
@@ -262,9 +263,9 @@ namespace forte::io {
       virtual void detachDependents() {
       }
 
-      static const CIEC_WSTRING scmInitializing;
-      static const CIEC_WSTRING scmFailedToInit;
-      static const CIEC_WSTRING scmStartupInterrupted;
+      static constexpr std::string_view scmInitializing{"Waiting for initialization.."};
+      static constexpr std::string_view scmFailedToInit{"Failed to initialize controller."};
+      static constexpr std::string_view scmStartupInterrupted{"Startup interrupted by a stop of the FB."};
   };
 
 } // namespace forte::io

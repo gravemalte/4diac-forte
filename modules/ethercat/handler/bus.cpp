@@ -377,7 +377,7 @@ namespace forte::eclipse4diac::io::ethercat {
       int ret = clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &mWakeupTime, NULL);
       if (ret) {
         mError = "ethercat[BusHandler]: clock_nanosleep() failed";
-        DEVLOG_ERROR("%s: %s.\n", mError, strerror(ret));
+        DEVLOG_ERROR("%s: %s.\n", mError.c_str(), strerror(ret));
         break;
       }
 

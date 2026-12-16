@@ -13,7 +13,10 @@
  *******************************************************************************/
 
 #include <cstdint>
+#include <string>
+#include <string_view>
 
+#include "forte/datatypes/forte_string.h"
 #include "forte/resource.h"
 #include "forte/device.h"
 #include "forte/timerha.h"
@@ -21,9 +24,6 @@
 #include "forte/io/configFB/io_configFB_controller.h"
 
 namespace forte::io {
-  const CIEC_WSTRING IOConfigFBController::scmInitializing("Waiting for initialization..");
-  const CIEC_WSTRING IOConfigFBController::scmFailedToInit("Failed to initialize controller.");
-  const CIEC_WSTRING IOConfigFBController::scmStartupInterrupted("Startup interrupted by a stop of the FB.");
 
   IOConfigFBController::IOConfigFBController(CFBContainer &paContainer,
                                              const SFBInterfaceSpec &paInterfaceSpec,
@@ -98,7 +98,7 @@ namespace forte::io {
       case ConfigState::WaitingToRestart:
         getTimer().unregisterTimedFB(this);
         mState = ConfigState::Stopped;
-        STATUS() = scmStopped;
+        setStatus(scmStopped);
         break;
       case ConfigState::Stopping:
       case ConfigState::Stopped: break;
@@ -129,7 +129,7 @@ namespace forte::io {
       // the confirmation of an asynchronous startup may have been dropped
       DEVLOG_WARNING("[IOConfigFBController] Startup was interrupted by a stop of the FB, restarting.\n");
       onError(paECET);
-      STATUS() = scmStartupInterrupted;
+      setStatus(scmStartupInterrupted);
     }
   }
 
@@ -172,15 +172,13 @@ namespace forte::io {
           if (!startupFailed && elapsedTimeTicks >= scmStableRunTime) {
             mErrorCounter = 0;
           }
-          // copy the reason before the device controller is started again
-          const CIEC_WSTRING reason =
-              (mController.mError == nullptr) ? scmFailedToInit : CIEC_WSTRING(mController.mError);
+          const std::string reason = mController.mError.empty() ? std::string(scmFailedToInit) : mController.mError;
           onError(paECET);
-          STATUS() = reason;
+          setStatus(reason);
           if (startupFailed) {
-            DEVLOG_ERROR("[IOConfigFBController] Failed to initialize controller. Reason: %s\n", STATUS().getValue());
+            DEVLOG_ERROR("[IOConfigFBController] Failed to initialize controller. Reason: %s\n", STATUS().c_str());
           } else {
-            DEVLOG_ERROR("[IOConfigFBController] Runtime error. Reason: %s\n", STATUS().getValue());
+            DEVLOG_ERROR("[IOConfigFBController] Runtime error. Reason: %s\n", STATUS().c_str());
           }
         }
         break;
@@ -228,7 +226,7 @@ namespace forte::io {
     mController.mDelegate = this;
 
     mState = ConfigState::Starting;
-    STATUS() = scmInitializing;
+    setStatus(scmInitializing);
 
     setConfig();
 
@@ -250,10 +248,10 @@ namespace forte::io {
     started(paECET);
   }
 
-  void IOConfigFBController::started(CEventChainExecutionThread *const paECET, const char *paError) {
-    if (paError != nullptr) {
-      STATUS() = CIEC_WSTRING(paError);
-      DEVLOG_ERROR("[IOConfigFBController] Failed to start. Reason: %s\n", STATUS().getValue());
+  void IOConfigFBController::started(CEventChainExecutionThread *const paECET, const std::string_view paError) {
+    if (!paError.empty()) {
+      setStatus(paError);
+      DEVLOG_ERROR("[IOConfigFBController] Failed to start. Reason: %s\n", STATUS().c_str());
       onError(paECET, false);
       return;
     }
@@ -262,7 +260,7 @@ namespace forte::io {
     mRunningSince = getTimer().getForteTime();
 
     QO() = true_BOOL;
-    STATUS() = scmOK;
+    setStatus(scmOK);
     sendOutputEvent(scmEventINITOID, paECET);
   }
 
@@ -284,7 +282,7 @@ namespace forte::io {
     mController.endThread();
     mControllerStarted = false;
 
-    STATUS() = scmStopped;
+    setStatus(scmStopped);
 
     if (mInitPending) {
       // an INIT+ arrived while stopping, it replaces a pending restart

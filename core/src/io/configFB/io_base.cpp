@@ -16,9 +16,6 @@
 #include "forte/device.h"
 
 namespace forte::io {
-  const CIEC_WSTRING IOConfigFBBase::scmOK("OK");
-  const CIEC_WSTRING IOConfigFBBase::scmStopped("Stopped");
-
   IOConfigFBBase::IOConfigFBBase(CFBContainer &paContainer,
                                  const SFBInterfaceSpec &paInterfaceSpec,
                                  const StringId paInstanceNameId) :
@@ -42,7 +39,7 @@ namespace forte::io {
     if (paCommand == EMGMCommandType::Kill && (response == EMGMResponse::Ready || getState() == E_FBStates::Stopped)) {
       shutdownIO();
       QO() = false_BOOL;
-      STATUS() = scmStopped;
+      setStatus(scmStopped);
       return response;
     }
     if (response != EMGMResponse::Ready) {

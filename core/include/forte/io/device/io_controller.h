@@ -23,6 +23,7 @@
 
 #include <atomic>
 #include <string>
+#include <string_view>
 
 namespace forte::io {
 
@@ -171,12 +172,12 @@ namespace forte::io {
 
       bool hasError() const;
 
-      /*! @brief Error description of a failed #init or #runLoop
+      /*! @brief Error description of a failed #init or #runLoop, empty while there is no error
        *
-       * Must point to a string which outlives the controller (e.g., a static string), as the configuration fb reads it
-       * when the controller has failed.
+       * Set on the controller thread, read by the configuration fb after the controller has published its failure.
+       * Cleared when the controller is started again.
        */
-      const char *mError;
+      std::string mError;
 
       using THandleList = std::vector<std::unique_ptr<IOHandle>>;
 

@@ -15,9 +15,11 @@
 
 #pragma once
 
+#include <string_view>
+
 #include "forte/esfb.h"
 #include "forte/datatypes/forte_bool.h"
-#include "forte/datatypes/forte_wstring.h"
+#include "forte/datatypes/forte_string.h"
 
 namespace forte::io {
 
@@ -73,8 +75,13 @@ namespace forte::io {
         return *static_cast<CIEC_BOOL *>(getDO(0));
       }
 
-      CIEC_WSTRING &STATUS() {
-        return *static_cast<CIEC_WSTRING *>(getDO(1));
+      CIEC_STRING &STATUS() {
+        return *static_cast<CIEC_STRING *>(getDO(1));
+      }
+
+      //! Sets STATUS to the given text
+      void setStatus(std::string_view paStatus) {
+        STATUS() = CIEC_STRING(paStatus.data(), paStatus.size());
       }
 
       /*! @brief Releases the resources that live as long as the FB
@@ -98,8 +105,8 @@ namespace forte::io {
       virtual void onExecutionStarted() {
       }
 
-      static const CIEC_WSTRING scmOK;
-      static const CIEC_WSTRING scmStopped;
+      static constexpr std::string_view scmOK{"OK"};
+      static constexpr std::string_view scmStopped{"Stopped"};
 
     private:
       /*! @brief Stops all IO of the FB synchronously

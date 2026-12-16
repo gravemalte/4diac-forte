@@ -16,6 +16,8 @@
 
 #pragma once
 
+#include <string_view>
+
 #include "forte/io/configFB/io_base.h"
 #include "forte/io/device/io_controller_multi.h"
 #include "forte/io/configFB/io_adapter_multi.h"
@@ -89,7 +91,7 @@ namespace forte::io {
 
       void initHandle(IODeviceController::HandleDescriptor &paHandleDescriptor);
 
-      static const char *const scmMasterNotFound;
+      static constexpr std::string_view scmMasterNotFound{"Master not found"};
 
       size_t mIndex;
 
@@ -105,7 +107,8 @@ namespace forte::io {
       TForteUInt8 mSlaveConfigurationIONum;
       bool *mSlaveConfigurationIOIsDefault;
 
-      const char *handleInitEvent();
+      //! @return the reason if the initialization failed, empty on success
+      std::string_view handleInitEvent();
 
       void attachToMaster(IOConfigFBMultiMaster &paMaster);
 
@@ -117,10 +120,10 @@ namespace forte::io {
 
       void shutdownIO() final;
 
-      static const char *const scmMasterNotRunning;
-      static const char *const scmNotFound;
-      static const char *const scmIncorrectType;
-      static const char *const scmCreateSlaveHandlerFailed;
+      static constexpr std::string_view scmMasterNotRunning{"Master not running"};
+      static constexpr std::string_view scmNotFound{"Module not found"};
+      static constexpr std::string_view scmIncorrectType{"Module type is incorrect"};
+      static constexpr std::string_view scmCreateSlaveHandlerFailed{"Create slave handler failed"};
   };
 
 } // namespace forte::io

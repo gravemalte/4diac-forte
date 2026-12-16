@@ -21,7 +21,7 @@
 #include "forte/funcbloc.h"
 #include "forte/timerha.h"
 #include "forte/datatypes/forte_bool.h"
-#include "forte/datatypes/forte_wstring.h"
+#include "forte/datatypes/forte_string.h"
 #include "forte/io/configFB/io_configFB_controller.h"
 #include "forte/io/device/io_controller.h"
 
@@ -157,7 +157,7 @@ namespace forte::io::test {
             IOConfigFBController(paContainer, cFBInterfaceSpec, "MockIOConfig"_STRID, mDeviceController),
             var_QI(false_BOOL),
             var_QO(false_BOOL),
-            var_STATUS(u""_WSTRING),
+            var_STATUS(""_STRING),
             conn_INITO(*this, 0),
             conn_IND(*this, 1),
             conn_QI(nullptr),
@@ -255,13 +255,13 @@ namespace forte::io::test {
 
         CIEC_BOOL var_QI;
         CIEC_BOOL var_QO;
-        CIEC_WSTRING var_STATUS;
+        CIEC_STRING var_STATUS;
 
         CEventConnection conn_INITO;
         CEventConnection conn_IND;
         CDataConnection *conn_QI;
         COutDataConnection<CIEC_BOOL> conn_QO;
-        COutDataConnection<CIEC_WSTRING> conn_STATUS;
+        COutDataConnection<CIEC_STRING> conn_STATUS;
 
         CIEC_ANY *getDI(size_t paIndex) override {
           return (0 == paIndex) ? &var_QI : nullptr;
@@ -409,7 +409,7 @@ namespace forte::io::test {
 
     BOOST_TEST(!fb->isDeviceControllerStarted());
     BOOST_TEST(gProbe.mDeInitCalls == 1);
-    BOOST_TEST(std::string(fb->var_STATUS.getValue()) == "Stopped");
+    BOOST_TEST(std::string(fb->var_STATUS.c_str()) == "Stopped");
 
     delete fb;
 
@@ -433,7 +433,7 @@ namespace forte::io::test {
     fb->deinitialize();
 
     BOOST_TEST(!fb->isDeviceControllerStarted());
-    BOOST_TEST(std::string(fb->var_STATUS.getValue()).empty());
+    BOOST_TEST(std::string(fb->var_STATUS.c_str()).empty());
     BOOST_TEST(gProbe.mInitCalls == 0);
 
     delete fb;
@@ -508,7 +508,7 @@ namespace forte::io::test {
     BOOST_TEST(!fb->isDeviceControllerStarted());
     BOOST_TEST(gProbe.mInitCalls == 1);
     BOOST_TEST(fb->isWaitingToRestart());
-    BOOST_TEST(std::string(fb->var_STATUS.getValue()) == "boom");
+    BOOST_TEST(std::string(fb->var_STATUS.c_str()) == "boom");
 
     fb->fireRestartTimer();
 
@@ -576,7 +576,7 @@ namespace forte::io::test {
 
     BOOST_TEST(!fb->isDeviceControllerStarted());
     BOOST_TEST(fb->isWaitingToRestart());
-    BOOST_TEST(std::string(fb->var_STATUS.getValue()) == "init failed");
+    BOOST_TEST(std::string(fb->var_STATUS.c_str()) == "init failed");
 
     fb->fireRestartTimer();
     BOOST_TEST(fb->isDeviceControllerStarted());
@@ -630,7 +630,7 @@ namespace forte::io::test {
     BOOST_TEST(gProbe.mInitCalls == 5);
     BOOST_TEST(gProbe.mDeInitCalls == 5);
     BOOST_TEST(fb->var_QO == false);
-    BOOST_TEST(std::string(fb->var_STATUS.getValue()) == "final");
+    BOOST_TEST(std::string(fb->var_STATUS.c_str()) == "final");
 
     delete fb;
   }
@@ -735,7 +735,7 @@ namespace forte::io::test {
     failRunningController(fb, "first");
     // the failed controller wakes up the FB again while its stop is still pending
     fb->deliverPendingNotification();
-    BOOST_TEST(std::string(fb->var_STATUS.getValue()) == "first");
+    BOOST_TEST(std::string(fb->var_STATUS.c_str()) == "first");
 
     fb->completeDeferredStop();
     fb->fireRestartTimer();
@@ -761,7 +761,7 @@ namespace forte::io::test {
     BOOST_TEST(gProbe.mInitCalls == 1);
     BOOST_TEST(!fb->isDeviceControllerStarted());
     BOOST_TEST(!fb->isWaitingToRestart());
-    BOOST_TEST(std::string(fb->var_STATUS.getValue()) == "Stopped");
+    BOOST_TEST(std::string(fb->var_STATUS.c_str()) == "Stopped");
 
     delete fb;
   }
@@ -775,7 +775,7 @@ namespace forte::io::test {
 
     fb->sendInitMinus();
     BOOST_TEST(!fb->isWaitingToRestart());
-    BOOST_TEST(std::string(fb->var_STATUS.getValue()) == "Stopped");
+    BOOST_TEST(std::string(fb->var_STATUS.c_str()) == "Stopped");
 
     fb->fireRestartTimer();
     BOOST_TEST(gProbe.mInitCalls == 1);
@@ -810,7 +810,7 @@ namespace forte::io::test {
     fb->deliverPendingNotification();
 
     BOOST_TEST(fb->isWaitingToRestart());
-    BOOST_TEST(std::string(fb->var_STATUS.getValue()) == "early failure");
+    BOOST_TEST(std::string(fb->var_STATUS.c_str()) == "early failure");
     BOOST_TEST(gProbe.mOnStartupCalls == 0);
 
     fb->deinitialize();
@@ -842,7 +842,7 @@ namespace forte::io::test {
 
     BOOST_TEST(gProbe.mOnStartupCalls == 1);
     BOOST_TEST(fb->var_QO == true);
-    BOOST_TEST(std::string(fb->var_STATUS.getValue()) == "OK");
+    BOOST_TEST(std::string(fb->var_STATUS.c_str()) == "OK");
 
     fb->deinitialize();
     delete fb;
@@ -880,7 +880,7 @@ namespace forte::io::test {
     fb->receiveInputEvent(cgExternalEventID, nullptr);
 
     BOOST_TEST(!fb->isDeviceControllerStarted());
-    BOOST_TEST(std::string(fb->var_STATUS.getValue()) == "Stopped");
+    BOOST_TEST(std::string(fb->var_STATUS.c_str()) == "Stopped");
 
     BOOST_TEST(forte::deleteFB(fb));
   }
@@ -907,7 +907,7 @@ namespace forte::io::test {
     BOOST_TEST(!fb->isWaitingToRestart());
     BOOST_TEST(gProbe.mDeInitCalls == 5);
     BOOST_TEST(false == fb->var_QO);
-    BOOST_TEST(std::string(fb->var_STATUS.getValue()) == "init failed");
+    BOOST_TEST(std::string(fb->var_STATUS.c_str()) == "init failed");
 
     BOOST_TEST(forte::deleteFB(fb));
   }
@@ -950,7 +950,7 @@ namespace forte::io::test {
 
     BOOST_TEST(fb->isWaitingToRestart());
     BOOST_TEST(!fb->isDeviceControllerStarted());
-    BOOST_TEST(std::string(fb->var_STATUS.getValue()) == "Run loop ended unexpectedly");
+    BOOST_TEST(std::string(fb->var_STATUS.c_str()) == "Run loop ended unexpectedly");
 
     fb->deinitialize();
     delete fb;
@@ -976,7 +976,7 @@ namespace forte::io::test {
     BOOST_TEST(fb->isStopped());
     BOOST_TEST(gProbe.mDeInitCalls == 1);
     BOOST_TEST(fb->var_QO == false);
-    BOOST_TEST(std::string(fb->var_STATUS.getValue()) == "Stopped");
+    BOOST_TEST(std::string(fb->var_STATUS.c_str()) == "Stopped");
 
     delete fb;
   }
@@ -996,7 +996,7 @@ namespace forte::io::test {
     BOOST_REQUIRE(waitForRunLoop());
     fb->deliverPendingNotification();
     BOOST_TEST(fb->var_QO == true);
-    BOOST_TEST(std::string(fb->var_STATUS.getValue()) == "OK");
+    BOOST_TEST(std::string(fb->var_STATUS.c_str()) == "OK");
 
     fb->deinitialize();
     delete fb;
@@ -1012,7 +1012,7 @@ namespace forte::io::test {
 
     BOOST_TEST(!fb->isDeviceControllerStarted());
     BOOST_TEST(gProbe.mDeInitCalls == 1);
-    BOOST_TEST(std::string(fb->var_STATUS.getValue()) == "Stopped");
+    BOOST_TEST(std::string(fb->var_STATUS.c_str()) == "Stopped");
 
     delete fb;
   }
@@ -1066,7 +1066,7 @@ namespace forte::io::test {
     fb->deliverPendingNotification();
 
     BOOST_TEST(fb->isWaitingToRestart());
-    BOOST_TEST(std::string(fb->var_STATUS.getValue()) == "boom");
+    BOOST_TEST(std::string(fb->var_STATUS.c_str()) == "boom");
 
     fb->deinitialize();
     delete fb;
@@ -1090,7 +1090,7 @@ namespace forte::io::test {
 
     BOOST_TEST(fb->isWaitingToRestart());
     BOOST_TEST(gProbe.mDeInitCalls == 1);
-    BOOST_TEST(std::string(fb->var_STATUS.getValue()) == "Startup interrupted by a stop of the FB.");
+    BOOST_TEST(std::string(fb->var_STATUS.c_str()) == "Startup interrupted by a stop of the FB.");
 
     fb->deinitialize();
     delete fb;
@@ -1199,7 +1199,7 @@ namespace forte::io::test {
     BOOST_TEST(fb->isDeviceControllerStarted());
     BOOST_TEST(waitForInitCalls(2));
     completeStartup(fb);
-    BOOST_TEST(std::string(fb->var_STATUS.getValue()) == "OK");
+    BOOST_TEST(std::string(fb->var_STATUS.c_str()) == "OK");
 
     fb->mDeferStop = false;
     fb->deinitialize();
@@ -1234,7 +1234,7 @@ namespace forte::io::test {
 
     BOOST_TEST(fb->isRunning());
     BOOST_TEST(fb->var_QO == true);
-    BOOST_TEST(std::string(fb->var_STATUS.getValue()) == "OK");
+    BOOST_TEST(std::string(fb->var_STATUS.c_str()) == "OK");
     BOOST_TEST(gProbe.mInitCalls == 1);
     BOOST_TEST(gProbe.mDeInitCalls == 0);
 
@@ -1257,7 +1257,7 @@ namespace forte::io::test {
     BOOST_TEST(fb->isConfiguring());
     BOOST_TEST(gProbe.mInitCalls == 1);
     BOOST_TEST(gProbe.mOnStartupCalls == 1);
-    BOOST_TEST(std::string(fb->var_STATUS.getValue()) == "Waiting for initialization..");
+    BOOST_TEST(std::string(fb->var_STATUS.c_str()) == "Waiting for initialization..");
 
     fb->deinitialize();
     delete fb;

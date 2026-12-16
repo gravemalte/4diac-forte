@@ -20,9 +20,6 @@
 #include "forte/io/configFB/io_slave_multi.h"
 
 namespace forte::io {
-  const char *const IOConfigFBMultiMaster::scmFailedToInitSlaves =
-      "Failed to initialize slaves. Check if the configuration matches the hardware setup.";
-
   std::vector<IOConfigFBMultiMaster *> *const IOConfigFBMultiMaster::smInstances =
       new std::vector<IOConfigFBMultiMaster *>();
   arch::CSyncObject *const IOConfigFBMultiMaster::smInstancesSync = new arch::CSyncObject();

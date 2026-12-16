@@ -22,18 +22,17 @@
 
 namespace forte::io {
   namespace {
-    const char *const scmRunLoopEndedUnexpectedly = "Run loop ended unexpectedly";
+    constexpr std::string_view scmRunLoopEndedUnexpectedly{"Run loop ended unexpectedly"};
   } // namespace
 
   IODeviceController::IODeviceController() :
-      mError(nullptr),
       mDelegate(nullptr),
       mState(ControllerState::Initializing),
       mInitCalled(false) {
   }
 
   void IODeviceController::startThread() {
-    mError = nullptr;
+    mError.clear();
     mState = ControllerState::Initializing;
     start();
   }
@@ -55,7 +54,9 @@ namespace forte::io {
     }
 
     mInitCalled = true;
-    mError = init();
+    if (const char *const error = init(); error != nullptr) {
+      mError = error;
+    }
 
     if (!hasError()) {
       publishState(ControllerState::Running);
@@ -103,7 +104,7 @@ namespace forte::io {
   }
 
   bool IODeviceController::hasError() const {
-    return mError != nullptr;
+    return !mError.empty();
   }
 
   void IODeviceController::publishState(const ControllerState paState) {

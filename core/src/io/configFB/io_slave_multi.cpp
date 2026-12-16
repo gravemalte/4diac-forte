@@ -19,12 +19,6 @@
 #include "forte/iec61131_functions/func_AND.h"
 
 namespace forte::io {
-  const char *const IOConfigFBMultiSlave::scmMasterNotFound("Master not found");
-  const char *const IOConfigFBMultiSlave::scmMasterNotRunning("Master not running");
-  const char *const IOConfigFBMultiSlave::scmNotFound("Module not found");
-  const char *const IOConfigFBMultiSlave::scmIncorrectType("Module type is incorrect");
-  const char *const IOConfigFBMultiSlave::scmCreateSlaveHandlerFailed("Create slave handler failed");
-
   IOConfigFBMultiSlave::IOConfigFBMultiSlave(const TForteUInt8 *const paSlaveConfigurationIO,
                                              const TForteUInt8 paSlaveConfigurationIONum,
                                              int paType,
@@ -62,14 +56,9 @@ namespace forte::io {
     if (BusAdapterIn().INIT() == paEIID) {
       if (BusAdapterIn().var_QI == true) {
         // Handle initialization event
-        const char *const error = handleInitEvent();
-        QO() = CIEC_BOOL(mInitialized = error == nullptr);
-
-        if (mInitialized) {
-          STATUS() = scmOK;
-        } else {
-          STATUS() = CIEC_WSTRING(error);
-        }
+        const std::string_view error = handleInitEvent();
+        QO() = CIEC_BOOL(mInitialized = error.empty());
+        setStatus(mInitialized ? scmOK : error);
 
         if (BusAdapterOut().getPeer() != nullptr) {
           // Initialize next slave
@@ -98,7 +87,7 @@ namespace forte::io {
         detachFromMaster();
 
         QO() = false_BOOL;
-        STATUS() = scmStopped;
+        setStatus(scmStopped);
 
         if (BusAdapterOut().getPeer() != nullptr) {
           // DeInit next slave
@@ -140,7 +129,7 @@ namespace forte::io {
     mMaster->initHandle(paHandleDescriptor);
   }
 
-  const char *IOConfigFBMultiSlave::handleInitEvent() {
+  std::string_view IOConfigFBMultiSlave::handleInitEvent() {
     // Get master by id
     IOConfigFBMultiMaster *master =
         IOConfigFBMultiMaster::getMasterById(static_cast<CIEC_UINT::TValueType>(BusAdapterIn().var_MasterId));
@@ -195,8 +184,7 @@ namespace forte::io {
     }
 
     // Perform slave initialization
-    const char *const error = init();
-    if (error != nullptr) {
+    if (const char *const error = init(); error != nullptr) {
       return error;
     }
     controller.dropSlaveHandles(mIndex);
@@ -206,7 +194,7 @@ namespace forte::io {
 
     DEVLOG_DEBUG("[IOConfigFBMultiSlave] Initialized slave at position %d\n", mIndex);
 
-    return nullptr;
+    return {};
   }
 
   void IOConfigFBMultiSlave::attachToMaster(IOConfigFBMultiMaster &paMaster) {
